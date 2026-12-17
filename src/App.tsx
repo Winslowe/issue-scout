@@ -570,17 +570,17 @@ function readFiltersFromUrl(preferredLanguage = ''): IssueFilters {
   const order = params.get('order')
 
   return {
-    query: params.get('q') ?? initialFilters.query,
-    repository: params.get('repo') ?? initialFilters.repository,
+    query: clampUrlParam(params.get('q')) ?? initialFilters.query,
+    repository: clampUrlParam(params.get('repo'), 140) ?? initialFilters.repository,
     language: params.has('language')
-      ? params.get('language') ?? ''
+      ? clampUrlParam(params.get('language'), 40) ?? ''
       : preferredLanguage || initialFilters.language,
     label: params.has('label')
-      ? params.get('label') ?? ''
+      ? clampUrlParam(params.get('label'), 50) ?? ''
       : initialFilters.label,
     unassignedOnly: params.get('unassigned') === '1',
     hideStale: params.get('hide-stale') === '1',
-    excludeLabels: params.get('exclude-labels') ?? '',
+    excludeLabels: clampUrlParam(params.get('exclude-labels')) ?? '',
     state:
       state === 'open' || state === 'closed' || state === 'all'
         ? state
@@ -725,6 +725,7 @@ const copy = {
     groupStatus: 'State & sorting',
     groupRefine: 'Refine results',
     unsavedChanges: 'You have changes that are not applied yet.',
+    backToTop: 'Back to top',
     savedSearchesHint: 'Store the current search and reopen it later.',
     repository: 'Repository',
     repositoryPlaceholder: 'owner/repository',
@@ -938,6 +939,7 @@ const copy = {
     groupStatus: 'Durum ve sıralama',
     groupRefine: 'Sonuçları inceltin',
     unsavedChanges: 'Henüz uygulanmamış değişikliklerin var.',
+    backToTop: 'Yukarı çık',
     savedSearchesHint: 'Mevcut aramayı kaydet, sonra tek tıkla tekrar aç.',
     repository: 'Repository',
     repositoryPlaceholder: 'sahip/proje',
@@ -2115,14 +2117,48 @@ function parseIssueHash(hash: string): IssueRoute | null {
   if (!match) return null
 
   try {
-    return {
-      owner: decodeURIComponent(match[1]),
-      repository: decodeURIComponent(match[2]),
-      number: Number(match[3]),
+    const owner = decodeURIComponent(match[1])
+    const repository = decodeURIComponent(match[2])
+    const number = Number(match[3])
+
+    // Only accept names GitHub itself allows, so a crafted link cannot turn
+    // "..", slashes or other characters into a different API path.
+    if (
+      !gitHubOwnerPattern.test(owner) ||
+      !gitHubRepositoryPattern.test(repository) ||
+      repository === '.' ||
+      repository === '..' ||
+      !Number.isSafeInteger(number) ||
+      number < 1
+    ) {
+      return null
     }
+
+    return { owner, repository, number }
   } catch {
     return null
   }
+}
+
+const gitHubOwnerPattern = /^[a-z\d](?:[a-z\d-]{0,38})$/i
+const gitHubRepositoryPattern = /^[\w.-]{1,100}$/
+
+const allowedMarkdownProtocols = new Set(['http:', 'https:', 'mailto:'])
+
+// Resolves Markdown links against github.com and drops anything that is not
+// http(s) or mailto, so rendered Issue text cannot point at script URLs or at
+// paths on this site.
+function transformMarkdownUrl(url: string) {
+  try {
+    const resolved = new URL(url, 'https://github.com/')
+    return allowedMarkdownProtocols.has(resolved.protocol) ? resolved.href : ''
+  } catch {
+    return ''
+  }
+}
+
+function clampUrlParam(value: string | null, maxLength = 200) {
+  return value === null ? null : value.slice(0, maxLength)
 }
 
 function formatRelativeTime(date: string, locale: Locale, now: number) {
@@ -2359,12 +2395,13 @@ function IssueComments({
                   {comment.body?.trim() ? (
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
+                      urlTransform={transformMarkdownUrl}
                       components={{
                         a: ({ href, children }) => (
                           <a
                             href={href}
                             target="_blank"
-                            rel="noopener noreferrer"
+                            rel="noopener noreferrer nofollow ugc"
                           >
                             {children}
                           </a>
@@ -2610,12 +2647,13 @@ function IssueDetail({
               {issue.body?.trim() ? (
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
+                  urlTransform={transformMarkdownUrl}
                   components={{
                     a: ({ href, children }) => (
                       <a
                         href={href}
                         target="_blank"
-                        rel="noopener noreferrer"
+                        rel="noopener noreferrer nofollow ugc"
                       >
                         {children}
                       </a>
@@ -2898,6 +2936,15 @@ function App() {
   const [savedSearchName, setSavedSearchName] = useState('')
   const [selectedSavedSearchId, setSelectedSavedSearchId] = useState('')
   const [showSavedIssues, setShowSavedIssues] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [showBackToTop, setShowBackToTop] = useState(false)
+
+  useEffect(() => {
+    const updateBackToTop = () => setShowBackToTop(window.scrollY > 640)
+    updateBackToTop()
+    window.addEventListener('scroll', updateBackToTop, { passive: true })
+    return () => window.removeEventListener('scroll', updateBackToTop)
+  }, [])
   const [shareStatus, setShareStatus] = useState<'copied' | 'failed' | ''>('')
   const [issues, setIssues] = useState<GitHubIssue[]>([])
   const [totalCount, setTotalCount] = useState(0)
@@ -3838,71 +3885,14 @@ function App() {
                   disabled={isLoading}
                 />
                 <button className="search-button" type="submit" disabled={isLoading}>
+                  {isLoading && (
+                    <span className="button-spinner" aria-hidden="true" />
+                  )}
                   {isLoading ? t.searching : t.search}
                   {!isLoading && <span aria-hidden="true">→</span>}
                 </button>
               </div>
             </form>
-
-            <p className="api-note">
-              <span aria-hidden="true">💡</span>
-              {t.searchSyntax}
-            </p>
-          </div>
-          <div className="hero-art" aria-hidden="true">
-            <div className="art-orbit orbit-one" />
-            <div className="art-orbit orbit-two" />
-            <div className="art-card card-back">
-              <span className="art-card-dot" />
-              <span className="art-line line-short" />
-              <span className="art-line" />
-              <span className="art-line line-mid" />
-            </div>
-            <div className="art-card card-front">
-              <div className="art-card-heading">
-                <span className="issue-symbol">#</span>
-                <span className="art-card-dot" />
-              </div>
-              <span className="art-line line-short" />
-              <span className="art-line" />
-              <span className="art-tag">good first issue</span>
-            </div>
-            <span className="art-sparkle sparkle-one">✳</span>
-            <span className="art-sparkle sparkle-two">✳</span>
-            <span className="art-plus">+</span>
-          </div>
-        </section>
-
-        <section className="filters-section" aria-labelledby="filters-title">
-          <div className="filters-panel">
-            <header className="filters-heading">
-              <div className="filters-title">
-                <span className="filters-icon" aria-hidden="true">🎯</span>
-                <div>
-                  <h2 id="filters-title">{t.filters}</h2>
-                  <p>{t.filterDescription}</p>
-                </div>
-              </div>
-              <div className="filters-heading-actions">
-                <span
-                  className={`active-filter-badge${activeFilterCount ? ' has-filters' : ''}`}
-                  aria-live="polite"
-                >
-                  {activeFilterCount
-                    ? t.activeFilters.replace('{count}', String(activeFilterCount))
-                    : t.noActiveFilters}
-                </span>
-                <button
-                  className="clear-filters-button"
-                  type="button"
-                  onClick={resetFilters}
-                  disabled={isLoading}
-                >
-                  <span aria-hidden="true">🧹</span>
-                  {t.clearFilters}
-                </button>
-              </div>
-            </header>
 
             <div className="quick-filter-row" role="group" aria-label={t.quickFilters}>
               <span className="quick-filter-title">{t.quickFilters}</span>
@@ -3939,6 +3929,87 @@ function App() {
               </button>
             </div>
 
+            <p className="api-note">
+              <span aria-hidden="true">💡</span>
+              {t.searchSyntax}
+            </p>
+          </div>
+          <div className="hero-art" aria-hidden="true">
+            <div className="art-orbit orbit-one" />
+            <div className="art-orbit orbit-two" />
+            <div className="art-card card-back">
+              <span className="art-card-dot" />
+              <span className="art-line line-short" />
+              <span className="art-line" />
+              <span className="art-line line-mid" />
+            </div>
+            <div className="art-card card-front">
+              <div className="art-card-heading">
+                <span className="issue-symbol">#</span>
+                <span className="art-card-dot" />
+              </div>
+              <span className="art-line line-short" />
+              <span className="art-line" />
+              <span className="art-tag">good first issue</span>
+            </div>
+            <span className="art-sparkle sparkle-one">✳</span>
+            <span className="art-sparkle sparkle-two">✳</span>
+            <span className="art-plus">+</span>
+          </div>
+        </section>
+
+        <div className="browse-layout">
+        <aside
+          className={`filters-sidebar${filtersOpen ? ' is-open' : ''}`}
+          aria-labelledby="filters-title"
+        >
+          <button
+            className="filters-mobile-toggle"
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-controls="filters-panel"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <span className="filters-mobile-toggle-label">
+              <span aria-hidden="true">🎯</span>
+              {t.filters}
+              {activeFilterCount > 0 && (
+                <span className="filters-mobile-count">{activeFilterCount}</span>
+              )}
+            </span>
+            <span className="filters-mobile-chevron" aria-hidden="true">
+              ▾
+            </span>
+          </button>
+          <div id="filters-panel" className="filters-panel">
+            <header className="filters-heading">
+              <div className="filters-title">
+                <span className="filters-icon" aria-hidden="true">🎯</span>
+                <div>
+                  <h2 id="filters-title">{t.filters}</h2>
+                  <span
+                    key={activeFilterCount}
+                    className={`active-filter-badge${activeFilterCount ? ' has-filters' : ''}`}
+                    aria-live="polite"
+                  >
+                    {activeFilterCount
+                      ? t.activeFilters.replace('{count}', String(activeFilterCount))
+                      : t.noActiveFilters}
+                  </span>
+                </div>
+              </div>
+              <button
+                className="clear-filters-button"
+                type="button"
+                onClick={resetFilters}
+                disabled={isLoading}
+              >
+                <span aria-hidden="true">🧹</span>
+                {t.clearFilters}
+              </button>
+            </header>
+            <p className="filters-description">{t.filterDescription}</p>
+
             <div className="filter-groups">
               <fieldset className="filter-group">
                 <legend>
@@ -3952,6 +4023,7 @@ function App() {
                       form="issue-search-form"
                       value={repository}
                       onChange={(event) => setRepository(event.target.value)}
+                      maxLength={140}
                       placeholder={t.repositoryPlaceholder}
                       autoComplete="off"
                       spellCheck={false}
@@ -4124,33 +4196,29 @@ function App() {
               </fieldset>
             </div>
 
-            <div className="filter-footer">
-              <p
-                className={`filter-footer-note${hasPendingChanges ? ' is-pending' : ''}`}
-                role="status"
-              >
-                <span aria-hidden="true">{hasPendingChanges ? '⚠️' : '💡'}</span>
-                {hasPendingChanges ? t.unsavedChanges : t.personalizationNote}
-              </p>
-              <button
-                className="filter-apply-button"
-                form="issue-search-form"
-                type="submit"
-                disabled={isLoading}
-              >
-                {isLoading ? t.searching : t.applyFilters}
-                {!isLoading && <span aria-hidden="true">→</span>}
-              </button>
-            </div>
-
-            <div className="saved-search-panel">
-              <div className="saved-search-intro">
-                <h3>
+            <details
+              className="saved-search-panel"
+              onToggle={(event) => {
+                const panel = event.currentTarget
+                if (panel.open) {
+                  panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                }
+              }}
+            >
+              <summary className="saved-search-intro">
+                <span className="saved-search-summary-title">
                   <span aria-hidden="true">🔖</span>
                   {t.savedSearches}
-                </h3>
-                <p>{t.savedSearchesHint}</p>
-              </div>
+                  <span className="saved-search-total">
+                    {numberFormat.format(savedSearchState.items.length)}/
+                    {maxSavedSearches}
+                  </span>
+                </span>
+                <span className="saved-search-chevron" aria-hidden="true">
+                  ▾
+                </span>
+              </summary>
+              <p className="saved-search-hint">{t.savedSearchesHint}</p>
               <div className="saved-search-toolbar">
                 <select
                   value={selectedSavedSearchId}
@@ -4215,9 +4283,28 @@ function App() {
               {savedSearchState.items.length >= maxSavedSearches && (
                 <p className="saved-search-limit">{t.savedSearchLimit}</p>
               )}
+            </details>
+
+            <div className="filter-footer">
+              <p
+                className={`filter-footer-note${hasPendingChanges ? ' is-pending' : ''}`}
+                role="status"
+              >
+                <span aria-hidden="true">{hasPendingChanges ? '⚠️' : '💡'}</span>
+                {hasPendingChanges ? t.unsavedChanges : t.personalizationNote}
+              </p>
+              <button
+                className="filter-apply-button"
+                form="issue-search-form"
+                type="submit"
+                disabled={isLoading}
+              >
+                {isLoading ? t.searching : t.applyFilters}
+                {!isLoading && <span aria-hidden="true">→</span>}
+              </button>
             </div>
           </div>
-        </section>
+        </aside>
 
         <section className="results-section">
           <div className="results-heading">
@@ -4262,6 +4349,7 @@ function App() {
                     type="button"
                     onClick={() => void copySearchLink()}
                   >
+                    <span aria-hidden="true">🔗</span>
                     {t.shareSearch}
                   </button>
                 </>
@@ -4343,8 +4431,12 @@ function App() {
           {visibleIssues.length > 0 && (showSavedIssues || !isLoading) && (
             <>
               <div className="issue-grid">
-                {visibleIssues.map((issue) => (
-                  <article className="issue-card" key={issue.html_url}>
+                {visibleIssues.map((issue, index) => (
+                  <article
+                    className="issue-card"
+                    key={issue.html_url}
+                    style={{ '--card-index': index % 30 } as CSSProperties}
+                  >
                     <div className="issue-meta">
                       <a
                         className="repo-name"
@@ -4472,6 +4564,7 @@ function App() {
             </>
           )}
         </section>
+        </div>
 
         <section className="guide-section">
           <div className="guide-intro">
@@ -4506,6 +4599,22 @@ function App() {
           </>
         )}
       </main>
+
+      <button
+        className={`back-to-top${showBackToTop ? ' is-visible' : ''}`}
+        type="button"
+        aria-label={t.backToTop}
+        tabIndex={showBackToTop ? 0 : -1}
+        aria-hidden={!showBackToTop}
+        onClick={() => {
+          const reduceMotion = window.matchMedia(
+            '(prefers-reduced-motion: reduce)',
+          ).matches
+          window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
+        }}
+      >
+        <span aria-hidden="true">↑</span>
+      </button>
 
       <footer className="footer">
         <span>IssueScout</span>

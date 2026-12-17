@@ -32,12 +32,21 @@ Use **IssueScout** consistently in the UI, page title, repository, and documenta
 - `src/App.tsx`: interface, localization, GitHub API/cache, Issue details, filters, and browser persistence.
 - `src/App.css` and `src/index.css`: dark UI, responsive layouts, and interaction styling.
 - `index.html`: document title, favicon, SEO description, and Open Graph tags.
-- `vite.config.ts`: Vite configuration, including the production Preview hostname allowlist.
+- `vite.config.ts`: Vite configuration, including the production Preview hostname allowlist and the security headers (see below).
 - `package.json` and `package-lock.json`: dependency manifest and reproducible npm install. Keep them synchronized.
 - `README.md`: public English project overview, live link, screenshot, features, and run/deploy instructions.
 - `public/issue-scout-home.png`: README homepage screenshot (1440×1900, English UI). Regenerate it after visible homepage changes.
 - `public/favicon.svg`: IssueScout brand icon.
 - `Dockerfile`, `docker-compose.yml`, `nginx.conf`, and `docker-entrypoint.sh`: optional Docker/Nginx deployment.
+
+## Security model
+
+- **Content Security Policy.** Scripts and styles may only load from the site itself. Images may come from the site, `data:` URLs and `avatars.githubusercontent.com`. Network requests may only go to the site and `api.github.com`. Framing is denied.
+- **Where the policy is set.** It is defined in `vite.config.ts` and sent as headers by `vite preview`, which is what Pterodactyl runs. The same policy is copied into `nginx.conf` for Docker, and injected into the built `index.html` as a `<meta>` fallback. The meta tag is build-only because the dev server needs inline scripts. If you add a new external host (images, API, fonts), update both `vite.config.ts` and `nginx.conf`, or the browser will block it.
+- **Response validation.** GitHub API responses and stored data pass runtime type guards. Rendered links must start with `https://github.com/`, and avatars must come from `https://avatars.githubusercontent.com/`.
+- **Markdown rendering.** Issue and comment Markdown is rendered without raw HTML. Images are replaced by their alt text. Links are resolved against `github.com`, and only `http(s)`/`mailto` links are kept. Links open with `rel="noopener noreferrer nofollow ugc"`.
+- **Hash routes.** `#/issue/owner/repo/number` routes only accept valid GitHub owner/repository names and a positive Issue number, so a crafted link cannot reach other API paths.
+- **URL parameters.** Filter values from the URL are length-limited, like the matching inputs.
 
 There is currently no dedicated automated unit or browser test script. Validate changes with `npm run lint` and `npm run build`, then perform a browser smoke test for user-visible or runtime behavior.
 

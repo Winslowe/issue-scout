@@ -163,7 +163,7 @@ issue-scout/
 
 ## 🔐 Privacy and API limits
 
-IssueScout reads public GitHub data directly from your browser. Nothing is sent to a separate server, and no GitHub token is used. Saved Issues, saved searches, preferences, language choice, and checklist progress are stored only in your browser's local storage. GitHub's unauthenticated limits apply (about 10 searches per minute and 60 other requests per hour), so the app queues and caches requests and tells you when results may be out of date.
+IssueScout reads public GitHub data directly from your browser. Nothing is sent to a separate server, and no GitHub token is used. Saved Issues, saved searches, preferences, language choice, and checklist progress are stored only in your browser's local storage. GitHub's unauthenticated limits apply (about 10 searches per minute and 60 other requests per hour), so the app queues and caches requests and tells you when results may be out of date. A strict Content Security Policy lets the page talk only to `api.github.com` and load images only from GitHub avatars, and Issue text is rendered without raw HTML.
 
 ## 🤝 Contributing
 
