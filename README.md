@@ -13,13 +13,15 @@ Discover beginner-friendly GitHub Issues, explore project context, and choose a 
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
 
-**[Open the live demo](https://issue-scout.samurofps.com) · [Explore features](#features) · [Run locally](#run-locally)**
+**[Open the live demo](https://issue-scout.samurofps.com) · [Explore features](#features) · [Run locally](#run-locally) · [Maintainer guide](PROJECT_CONTEXT.md)**
 
 </div>
 
-<br />
-
-![IssueScout homepage in English, showing the dark GitHub-inspired interface and Issue filters](public/issue-scout-home.png)
+<p align="center">
+  <a href="https://issue-scout.samurofps.com">
+    <img src="public/issue-scout-home.png" alt="IssueScout homepage showing the GitHub Issue search and filters" width="100%" />
+  </a>
+</p>
 
 ## What is IssueScout?
 
@@ -30,7 +32,7 @@ The interface is available in **English and Turkish**. IssueScout is read-only: 
 ## Features
 
 - **GitHub Issue discovery** — Search public Issues using GitHub's Search Issues API.
-- **Detailed filters** — Narrow by repository, programming language, label, open/closed state, assignee, and excluded labels; hide long-inactive Issues.
+- **Detailed filters** — Narrow by repository, programming language, label, open/closed state, unassigned status, and excluded labels; hide long-inactive Issues.
 - **Useful sorting** — Order by recent updates, creation date, comment activity, reactions, or a local best-match score.
 - **In-app Issue pages** — Read the original Markdown description, comments, linked pull requests, author profiles, labels, milestones, and activity.
 - **Repository context** — See project information and contribution guidance when GitHub makes it available.

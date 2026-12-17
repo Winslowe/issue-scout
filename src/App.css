@@ -19,18 +19,18 @@
     opacity: 0;
   }
 
-  @keyframes art-enter {
-    from {
-      opacity: 0;
-    }
+  to {
+    opacity: 1;
+  }
+}
 
-    to {
-      opacity: var(--art-opacity, 0.78);
-    }
+@keyframes art-enter {
+  from {
+    opacity: 0;
   }
 
   to {
-    opacity: 1;
+    opacity: var(--art-opacity, 0.78);
   }
 }
 

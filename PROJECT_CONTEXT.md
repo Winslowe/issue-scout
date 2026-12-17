@@ -1,0 +1,82 @@
+# IssueScout — Maintainer Context
+
+This document is the durable project handoff for future contributors and coding sessions. Keep it aligned with the actual deployment and repository whenever those change.
+
+## Project identity
+
+- **Name:** IssueScout
+- **Repository:** <https://github.com/Winslowe/issue-scout>
+- **Default branch:** `main`
+- **Live demo:** <https://issue-scout.samurofps.com>
+- **Purpose:** Help people discover public GitHub Issues and find an approachable open-source contribution.
+- **Languages:** English and Turkish.
+
+Use **IssueScout** consistently in the UI, page title, repository, and documentation. Keep the product name the same in both UI languages.
+
+## Product behavior
+
+- The frontend searches GitHub's public Issues API directly from the browser.
+- No GitHub login, token, backend, or database is required.
+- Issue detail pages are read-only. The app does not post comments, reactions, or pull requests.
+- Search filters can be shared in the URL. Saved Issues, named searches, preferences, and contribution checklist state are stored in the user's browser.
+- Browser storage keys retain their original prefix for backwards compatibility. Changing them requires a migration to preserve existing saved data.
+- The app includes Issue search and filtering, fit-based sorting, Issue details and comments, linked pull requests, repository context, related Issues, saved searches, rate-limit handling, and responsive/accessibility support.
+- Unauthenticated GitHub API limits still apply. Requests are queued and successful GET responses are cached in memory/session storage; stale cached data must be identified as potentially out of date.
+
+## Technology and important files
+
+- React 19, TypeScript, Vite, and npm.
+- `src/App.tsx`: interface, localization, GitHub API/cache, Issue details, filters, and browser persistence.
+- `src/App.css` and `src/index.css`: dark UI, responsive layouts, and interaction styling.
+- `index.html`: document title and SEO description.
+- `vite.config.ts`: Vite configuration, including the production Preview hostname allowlist.
+- `package.json` and `package-lock.json`: dependency manifest and reproducible npm install. Keep them synchronized.
+- `README.md`: public English project overview, live link, screenshot, features, and run/deploy instructions.
+- `public/issue-scout-home.png`: README homepage screenshot.
+- `Dockerfile`, `docker-compose.yml`, `nginx.conf`, and `docker-entrypoint.sh`: optional Docker/Nginx deployment.
+
+There is currently no dedicated automated unit or browser test script. Validate changes with `npm run lint` and `npm run build`, then perform a browser smoke test for user-visible or runtime behavior.
+
+## Pterodactyl deployment
+
+The live app runs on Pterodactyl with a **Node.js 22 Egg**. The public source is cloned into `source/` so existing files in the server root do not conflict. The Startup Command is:
+
+```sh
+if [ -d source/.git ]; then git -C source pull --ff-only; else git clone --depth 1 --branch main https://github.com/Winslowe/issue-scout.git source; fi && cd source && npm ci && npm run build && npm run preview -- --host 0.0.0.0 --port $SERVER_PORT
+```
+
+Operational requirements:
+
+1. Assign an allocation to the Pterodactyl server; `$SERVER_PORT` must be the assigned port.
+2. Keep the GitHub repository public so cloning needs no token.
+3. Keep `package-lock.json` in the repository; `npm ci` exits with `EUSAGE` when it is missing.
+4. Allow at least 1 GiB RAM for dependency installation and production builds.
+5. After pushing code to `main`, **restart the Pterodactyl server**. The Startup Command fetches updates at startup; a push alone does not deploy immediately.
+
+## Cloudflare and the live hostname
+
+The public hostname is `issue-scout.samurofps.com`. `vite.config.ts` allows this exact hostname in `preview.allowedHosts`; this fixes Vite's `Blocked request. This host is not allowed` response without allowing arbitrary hosts.
+
+If the hostname changes, update the exact allowlist entry, run the checks, push to `main`, and restart Pterodactyl. Cloudflare DNS/proxy or Tunnel configuration must route requests to the Pterodactyl allocation. Keep Tunnel tokens and other credentials out of Git; `.env` files are ignored.
+
+## Common deployment failures
+
+- **Vite says the host is not allowed:** verify the hostname exactly matches `preview.allowedHosts`, then push and restart the server.
+- **`npm ci` reports no lockfile:** confirm the process has entered `source/` and that the latest `main` contains `package-lock.json`.
+- **Old version still appears after a push:** restart the Pterodactyl server so it runs `git pull`.
+- **Preview is unreachable:** confirm the app binds `0.0.0.0`, `$SERVER_PORT` matches the allocation, and Cloudflare's origin route reaches that port.
+- **Build exits for memory:** increase the container limit to at least 1 GiB.
+- **Server creation returns a Pterodactyl 500/Wings error:** this is a panel/node provisioning issue, not an IssueScout startup or React error; inspect the node's Wings logs and request ID.
+- **GitHub results are temporarily unavailable:** check the GitHub API rate-limit message; unauthenticated requests are limited.
+
+## Working agreement
+
+- Keep changes focused and preserve the bilingual, read-only product behavior.
+- Do not add credentials or GitHub tokens to frontend code or the repository.
+- Update this document and `README.md` when deployment commands, hostnames, repository details, or architecture change.
+- Run:
+
+```sh
+npm run lint
+npm run build
+```

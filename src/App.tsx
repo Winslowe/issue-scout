@@ -615,8 +615,8 @@ const labels = [
 
 const copy = {
   en: {
-    pageTitle: 'GitHub Issues Explorer — Katkı Pusulası',
-    brandLabel: 'Katkı Pusulası home',
+    pageTitle: 'IssueScout — GitHub Issue Discovery',
+    brandLabel: 'IssueScout home',
     headerNote: 'GitHub Issues Explorer',
     eyebrow: 'OPEN SOURCE CONTRIBUTIONS',
     headlineFirst: 'Find your next',
@@ -821,8 +821,8 @@ const copy = {
     now: 'just now',
   },
   tr: {
-    pageTitle: 'GitHub Issues Explorer — Katkı Pusulası',
-    brandLabel: 'Katkı Pusulası ana sayfa',
+    pageTitle: 'IssueScout — GitHub Issue Keşfi',
+    brandLabel: 'IssueScout ana sayfa',
     headerNote: 'GitHub Issues Explorer',
     eyebrow: 'AÇIK KAYNAK KATKILARI',
     headlineFirst: 'Sıradaki katkını',
@@ -3015,7 +3015,7 @@ function App() {
     document.documentElement.lang = locale
     document.title =
       issueRoute && detailIssue
-        ? `${detailIssue.title} · ${getRepositoryName(detailIssue.repository_url)} #${detailIssue.number} | GitHub Issues Explorer`
+        ? `${detailIssue.title} · ${getRepositoryName(detailIssue.repository_url)} #${detailIssue.number} | IssueScout`
         : copy[locale].pageTitle
     localeRef.current = locale
   }, [locale, issueRoute, detailIssue])
@@ -3471,7 +3471,7 @@ function App() {
               />
             </svg>
           </span>
-          <span>katkı pusulası</span>
+          <span>IssueScout</span>
         </a>
         <div className="header-tools">
           <span className="topbar-note">
@@ -4242,7 +4242,7 @@ function App() {
       </main>
 
       <footer className="footer">
-        <span>Katkı Pusulası</span>
+        <span>IssueScout</span>
         <span>{t.footer}</span>
       </footer>
     </div>
