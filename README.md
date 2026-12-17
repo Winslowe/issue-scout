@@ -176,6 +176,13 @@ npm run build
 
 Maintainer and deployment details are in [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 
+## 👥 Contributors
+
+| | Contributor | Role |
+|:-:|---|---|
+| <img src="https://github.com/Winslowe.png" width="48" alt="Winslowe"> | [**Winslowe**](https://github.com/Winslowe) | Creator and maintainer |
+| <img src="https://github.com/claude.png" width="48" alt="Claude"> | [**Claude**](https://github.com/claude) | AI pair programmer: filter redesign, bug fixes, and docs |
+
 ## 🇹🇷 Türkçe kurulum
 
 <details>
