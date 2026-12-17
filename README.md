@@ -1,74 +1,107 @@
+<div align="center">
+
 # IssueScout
 
-Discover beginner-friendly GitHub Issues and find your next open-source contribution.
+### Find your next open-source contribution.
 
-IssueScout (Katkı Pusulası) is a bilingual, dark-themed web app for exploring GitHub Issues and getting started with open source. The interface supports Turkish and English.
+Discover beginner-friendly GitHub Issues, explore project context, and choose a contribution that fits your interests.
 
-## Geliştirme
+[![Live demo](https://img.shields.io/badge/Live-Demo-238636?style=for-the-badge)](https://issue-scout.samurofps.com)
+[![GitHub stars](https://img.shields.io/github/stars/Winslowe/issue-scout?style=flat&logo=github)](https://github.com/Winslowe/issue-scout/stargazers)
+[![GitHub issues](https://img.shields.io/github/issues/Winslowe/issue-scout?style=flat&logo=github)](https://github.com/Winslowe/issue-scout/issues)
+[![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
+
+**[Open the live demo](https://issue-scout.samurofps.com) · [Explore features](#features) · [Run locally](#run-locally)**
+
+</div>
+
+<br />
+
+![IssueScout homepage in English, showing the dark GitHub-inspired interface and Issue filters](public/issue-scout-home.png)
+
+## What is IssueScout?
+
+IssueScout is a bilingual web app for finding public GitHub Issues and making the first step into open source less intimidating. Search across GitHub, narrow results with practical filters, and inspect an Issue's discussion and repository context before deciding whether to contribute.
+
+The interface is available in **English and Turkish**. IssueScout is read-only: it does not ask for a GitHub login and never posts comments, reactions, or pull requests on your behalf.
+
+## Features
+
+- **GitHub Issue discovery** — Search public Issues using GitHub's Search Issues API.
+- **Detailed filters** — Narrow by repository, programming language, label, open/closed state, assignee, and excluded labels; hide long-inactive Issues.
+- **Useful sorting** — Order by recent updates, creation date, comment activity, reactions, or a local best-match score.
+- **In-app Issue pages** — Read the original Markdown description, comments, linked pull requests, author profiles, labels, milestones, and activity.
+- **Repository context** — See project information and contribution guidance when GitHub makes it available.
+- **Similar Issues** — Find related work in the current result set without an extra search request.
+- **Personal tools** — Save Issues, keep named searches, and track a per-Issue contribution checklist in your browser.
+- **Shareable searches** — Search filters are reflected in the URL so you can share a useful query.
+- **Rate-limit resilience** — Queue API requests, retain a small session cache, and explain when cached data may be stale.
+- **Responsive and accessible UI** — Keyboard focus styles, a skip link, reduced-motion support, and layouts for small screens.
+
+## Live demo
+
+**[https://issue-scout.samurofps.com](https://issue-scout.samurofps.com)**
+
+The demo is hosted on Pterodactyl. Public GitHub API rate limits apply, so results can be temporarily limited during busy periods.
+
+## Run locally
+
+Requirements: **Node.js 22** and npm.
 
 ```sh
-npm install
+git clone https://github.com/Winslowe/issue-scout.git
+cd issue-scout
+npm ci
 npm run dev
 ```
 
-## Pterodactyl / Docker
+Create a production build and serve it locally:
 
-Proje Docker imajı olarak çalıştırılabilir. Imaj Nginx ile derlenmiş Vite çıktısını sunar.
+```sh
+npm run build
+npm run preview -- --host 0.0.0.0 --port 4173
+```
+
+## Deploy to Pterodactyl
+
+IssueScout can pull its public source from GitHub on each server start. Use a **Node.js 22 Egg**, assign a port, and set its **Startup Command** to:
+
+```sh
+if [ -d source/.git ]; then git -C source pull --ff-only; else git clone --depth 1 --branch main https://github.com/Winslowe/issue-scout.git source; fi && cd source && npm ci && npm run build && npm run preview -- --host 0.0.0.0 --port $SERVER_PORT
+```
+
+The first start clones the repository; later starts fast-forward `main`, install dependencies, build, and start the preview server. **Restart the Pterodactyl server after pushing changes** to deploy them. The repository is public, so no GitHub token is needed. Allow at least **1 GiB RAM** for installation and builds.
+
+The live hostname is explicitly allowed for Vite Preview in [`vite.config.ts`](vite.config.ts). If you change the public hostname, update `preview.allowedHosts` to that exact hostname, push the change, and restart the server.
+
+## Run with Docker
 
 ```sh
 docker build -t issue-scout .
 docker run --rm -p 8080:8080 -e PORT=8080 issue-scout
 ```
 
-Pterodactyl'da Docker kullanıyorsan:
+The image builds the app and serves the production files with Nginx. Set `PORT` to the port assigned by your hosting platform.
 
-1. Bir Genel/Other sunucu veya Node.js yerine Docker Egg'i kullan.
-2. Bu proje için önce Docker imajını Docker Hub veya GitHub Container Registry'e yükle.
-3. Pterodactyl Docker Image alanına registry yolunu gir (örnek: `ghcr.io/winslowe/issue-scout:latest`).
-4. Sunucuya bir port tahsis et ve **Environment > PORT** değişkenine aynı portu yaz.
-5. Başlatma komutu olarak `nginx` veya özel komut kullanma; imajın kendi giriş noktası (`docker-entrypoint.sh`) çalışır.
+## Built with
 
-Uygulama varsayılan olarak `8080` portunu dinler. Pterodactyl'da `PORT=25565` gibi bir port seçersen imajın aynı zamanda bu portta dinlemesini sağlar.
+- React 19 and TypeScript
+- Vite
+- GitHub REST API
+- React Markdown and GitHub Flavored Markdown
+- CSS with a dark, GitHub-inspired visual style
 
-### Pterodactyl Node.js Egg: deploy and update from GitHub
+## Privacy and API limits
 
-To deploy without manually uploading files, set the Node.js 22 Egg's **Startup Command** to the following. On each start, it clones the public repository or fast-forwards its `main` branch, installs dependencies, builds the app, and serves it on the assigned port:
+IssueScout reads public GitHub data directly from the browser. No GitHub token or account is required. Saved Issues, saved searches, preferences, and checklist progress are stored in the current browser only. GitHub's unauthenticated API rate limits apply; the app queues requests and may show cached results with a stale-data notice.
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a pull request, please describe the problem or improvement, keep changes focused, and run:
 
 ```sh
-if [ -d source/.git ]; then git -C source pull --ff-only; else git clone --depth 1 --branch main https://github.com/Winslowe/issue-scout.git source; fi && cd source && npm ci && npm run build && npm run preview -- --host 0.0.0.0 --port $SERVER_PORT
+npm run lint
+npm run build
 ```
-
-Assign an allocation to the Pterodactyl server so `SERVER_PORT` matches the allocated port. The first clone requires internet access. Source code is stored in `source/`, leaving other files in the server's root directory untouched. Changes pushed to `main` are fetched the next time the server starts.
-
-Allow enough memory for the initial build (at least 1 GiB recommended). The repository is public, so cloning does not require a GitHub token or password.
-
-## Kullanım
-
-- Sayfa açıldığında `is:issue is:open label:"good first issue"` araması otomatik yapılır.
-- Header'daki `TR` / `EN` seçicisi arayüz dilini değiştirir.
-- Arayüz, GitHub Dark renk paletini ve GitHub'ın durum/label renklerini kullanır.
-- Search alanına bir title veya keyword yaz. Örneğin `accessibility`. Daha spesifik aramalar için Repository ve diğer filtreleri kullan.
-- Repository, Language, Label, State, Sort ve Order filtrelerini birleştirerek aramayı daralt; **Filtreleri uygula / Apply filters** seçili filtreleri çalıştırır.
-- Ek filtrelerle atanmamış Issue’ları bulabilir, 90 günden eski etkinlikleri gizleyebilir ve virgülle ayırarak label’ları hariç tutabilirsin. Bu tercihler paylaşılan ve kaydedilmiş aramalara dahildir.
-- Deneyim seviyesi ve tercih edilen programlama dili tarayıcıda saklanır. **Best match / En iyi eşleşme**, açık Issue’ları bu tercihlere ve katkı sinyallerine göre yerel olarak sıralar; GitHub API’ye desteklenmeyen bir sıralama parametresi göndermez.
-- Her Issue için Opened ve Updated zamanları göreli biçimde gösterilir; **Refresh / Yenile** güncel sonuçları yeniden yükler.
-- Filtreler URL’de paylaşılabilir; **Arama bağlantısını kopyala** aynı sorguyu başkalarının açmasını sağlar.
-- Aramaları ad vererek kaydedebilir, seçerek yeniden çalıştırabilir ve silebilirsin. Kaydedilmiş aramalar, tercihler ve Issue kayıtları yalnızca mevcut tarayıcının `localStorage` alanında tutulur.
-- Sonuçlar GitHub Search Issues API'den alınır. **Load more Issues / Daha fazla Issue yükle** düğmesi sonraki sayfayı yükler.
-- Issue’lar `localStorage` kullanılarak bu tarayıcıda kaydedilebilir ve daha sonra **Kaydedilenler** görünümünden açılabilir.
-- Issue kartları, Issue'ı açan kişinin avatarını ve tıklanabilir GitHub profilini gösterir.
-- Kartlardaki katkı sinyalleri `good first issue`, `help wanted`, atama, label ve güncellik bilgilerini gösterir; bunlar uygunluk garantisi veya otomatik puan değildir.
-- **View details / Detayları gör** uygulama içindeki detay sayfasını açar. Orijinal Markdown açıklaması, açan kişinin profili, katkı adımları ve kopyalanabilir mesaj taslağı burada gösterilir.
-- Detay sayfası aynı arama sonuçları ve kaydedilmiş Issue’lardan benzer işleri ek API isteği yapmadan önerir. Yönergeyi okuma, tartışmayı inceleme ve değişikliği test etme adımları Issue başına bu tarayıcıda takip edilebilir.
-- Detay sayfasında yorumlar kronolojik sırada, yorum sahibinin GitHub profili, zaman bilgisi ve doğrudan yorum bağlantısıyla gösterilir. Repository sağlıyorsa atanan kişiler ve milestone bilgisi de görünür.
-- Etkinlik özeti Issue’ın son güncellenme zamanını, yorum sayısını ve yüklenen yorumlar arasındaki en yenisini belirtir.
-- Issue’ın reaction toplamı mevcutsa kartta ve detayda gösterilir. Detay sayfası Issue zaman çizelgesindeki bağlantılı Pull Request’leri listeler ve yalnızca GitHub’ın verdiği açık/kapalı durumunu gösterir.
-- Repository paneli ana dili, star sayısını, son etkinliği, README’yi ve GitHub Community Profile API’nin bulduğu katkı rehberini gösterir.
-- Kapalı Issue’lar, etiketsiz Issue’lar ve 90 gündür güncellenmeyen Issue’lar uyarıyla işaretlenir. Uygulama linked PR durumunu otomatik olarak çözüm kabul etmez.
-- Yorumlar uygulamada salt okunurdur. Sohbete katılmak için **GitHub’da yanıtla** bağlantısını kullan; uygulama senin adına yorum göndermez.
-- Detay sayfasındaki **Open on GitHub / GitHub'da aç** bağlantısı orijinal Issue'a gider. Taslak otomatik gönderilmez.
-- Herhangi bir Issue'ı GitHub'da açıp repository'nin contribution guidelines dosyasını oku. Uygulama senin adına comment veya Pull Request göndermez.
-- Sayfa geçişleri ve yükleme durumları animasyonludur; işletim sisteminin reduced-motion tercihi dikkate alınır.
-- Klavye kullanıcıları için görünür odak stilleri ve ana içeriğe atlama bağlantısı bulunur; filtreler dar ekranlara uyum sağlayacak biçimde yeniden akar.
-
-Kimlik doğrulaması olmadan GitHub API rate limitleri geçerlidir. İstekler sıraya alınır; başarılı GET yanıtları bellek ve sekme oturumu önbelleğinde tutulur. Kota dolduğunda yeni istekler durdurulur, varsa eski kayıtlı yanıtlar güncel olmayabileceği belirtilerek gösterilir ve yeniden deneme zamanı bildirilir. GitHub rate-limit başlıklarını tarayıcıya sunmazsa tam geri sayım bilgisi bulunmayabilir.
