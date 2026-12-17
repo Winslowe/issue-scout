@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import type { Plugin } from 'vite'
+import { defineConfig } from 'vitest/config'
 
 // The app only talks to the GitHub REST API and only shows GitHub avatars,
 // so everything else is blocked. Keep this list in sync with nginx.conf.
@@ -58,5 +59,10 @@ export default defineConfig({
   preview: {
     allowedHosts: ['issue-scout.samurofps.com'],
     headers: securityHeaders,
+  },
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+    restoreMocks: true,
   },
 })

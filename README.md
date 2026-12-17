@@ -45,6 +45,8 @@ IssueScout is a web app that makes the first step into open source less intimida
 | ⭐ | **Personal tools** | Save Issues, keep up to 10 named searches, and tick off a per-Issue contribution checklist. |
 | 🔗 | **Shareable links** | Applied filters live in the URL, so you can share a search. |
 | ⏳ | **Rate-limit friendly** | Requests are queued and cached; you get a clear notice when GitHub's limit is reached or data may be stale. |
+| 🔑 | **Optional GitHub token** | Add your own token to raise the limits from 60 to 5,000 requests an hour. It is only sent to `api.github.com`. |
+| ♿ | **Accessible** | Keyboard focus follows navigation, colors meet WCAG AA contrast, and motion respects *reduce motion*. |
 | ♿ | **Accessible & responsive** | Keyboard focus styles, skip link, reduced-motion support, and mobile layouts. |
 
 ## 🚀 Quick start
@@ -107,6 +109,7 @@ Then open **http://localhost:5173** in your browser. That's it. 🎉
 | `npm run build` | Type-checks and creates an optimized production build in `dist/`. |
 | `npm run preview` | Serves the production build locally at `http://localhost:4173`. |
 | `npm run lint` | Runs the linter (oxlint). |
+| `npm test` | Runs the unit and component tests (Vitest). Use `npm run test:watch` while developing. |
 
 ## 🐳 Run with Docker
 
@@ -151,19 +154,26 @@ if [ -d source/.git ]; then git -C source pull --ff-only; else git clone --depth
 issue-scout/
 ├─ public/              # Static files (favicon, README screenshot)
 ├─ src/
-│  ├─ App.tsx           # UI, translations, GitHub API client and cache, filters
+│  ├─ App.tsx           # App state, search, routing and page layout
+│  ├─ components/       # UI pieces: SearchHero, FiltersSidebar, IssueCard, IssueDetail, TokenSettings…
+│  ├─ lib/              # Logic without UI: GitHub API client and cache, token, filters and URL,
+│  │                    # routes, Markdown, storage, translations, type guards
+│  ├─ test/             # Test setup and fixtures (tests sit next to the code as *.test.ts)
 │  ├─ App.css           # Component styles and responsive layouts
 │  ├─ index.css         # Theme tokens and global styles
 │  └─ main.tsx          # React entry point
 ├─ index.html           # Page title and meta tags
-├─ vite.config.ts       # Vite config (preview host allowlist)
+├─ vite.config.ts       # Vite, Vitest and security headers (CSP)
+├─ .github/workflows/   # CI: lint, test, build and audit on every push
 ├─ Dockerfile           # Production image with Nginx
 └─ PROJECT_CONTEXT.md   # Maintainer and deployment notes
 ```
 
 ## 🔐 Privacy and API limits
 
-IssueScout reads public GitHub data directly from your browser. Nothing is sent to a separate server, and no GitHub token is used. Saved Issues, saved searches, preferences, language choice, and checklist progress are stored only in your browser's local storage. GitHub's unauthenticated limits apply (about 10 searches per minute and 60 other requests per hour), so the app queues and caches requests and tells you when results may be out of date. A strict Content Security Policy lets the page talk only to `api.github.com` and load images only from GitHub avatars, and Issue text is rendered without raw HTML.
+IssueScout reads public GitHub data directly from your browser. Nothing is sent to a separate server, and no GitHub token is needed. Saved Issues, saved searches, preferences, language choice, and checklist progress are stored only in your browser's local storage. Without a token GitHub's unauthenticated limits apply (about 10 searches per minute and 60 other requests per hour), so the app queues and caches requests and tells you when results may be out of date.
+
+If you add your own token with the 🔑 button, it stays in this tab only (or in this browser if you tick *Remember on this device*) and is attached only to requests for `api.github.com`. A fine-grained token with read-only access to public repositories is enough. If GitHub rejects it, the app removes it automatically. A strict Content Security Policy lets the page talk only to `api.github.com` and load images only from GitHub avatars, and Issue text is rendered without raw HTML.
 
 ## 🤝 Contributing
 
@@ -171,8 +181,11 @@ Issues and pull requests are welcome! Please describe the problem or improvement
 
 ```sh
 npm run lint
+npm test
 npm run build
 ```
+
+The same checks run automatically on GitHub Actions for every push and pull request.
 
 Maintainer and deployment details are in [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 

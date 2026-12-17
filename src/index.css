@@ -17,7 +17,7 @@
   --border-subtle: #21262d;
   --text: #e6edf3;
   --muted: #8b949e;
-  --subtle: #6e7681;
+  --subtle: #848d97;
   --accent: #3fb950;
   --accent-hover: #56d364;
   --accent-ink: #ffffff;
@@ -36,6 +36,11 @@
 
 * {
   box-sizing: border-box;
+}
+
+html,
+body {
+  overflow-x: clip;
 }
 
 body {

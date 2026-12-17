@@ -16,20 +16,24 @@ Use **IssueScout** consistently in the UI, page title, repository, and documenta
 ## Product behavior
 
 - The frontend searches GitHub's public Issues API directly from the browser.
-- No GitHub login, token, backend, or database is required.
+- No GitHub login, token, backend, or database is required. Users may optionally add their own GitHub token (🔑 in the top bar) to raise the API limits; see the security model.
 - Issue detail pages are read-only. The app does not post comments, reactions, or pull requests.
 - Search filters can be shared in the URL. Saved Issues, named searches, preferences, and contribution checklist state are stored in the user's browser.
 - Browser storage keys retain their original prefix for backwards compatibility. Changing them requires a migration to preserve existing saved data.
 - The app includes Issue search and filtering, fit-based sorting, Issue details and comments, linked pull requests, repository context, related Issues, saved searches, rate-limit handling, and responsive/accessibility support.
 - The UI language follows the browser on the first visit (Turkish for `tr*`, otherwise English) and the user's TR/EN choice is stored afterwards.
 - Unauthenticated GitHub API limits still apply. GitHub tracks the `search` quota (about 10/minute) and the `core` quota (60/hour) separately, and the app does too: reaching one does not block requests that use the other. Requests are queued and successful GET responses are cached in memory/session storage; stale cached data must be identified as potentially out of date, and the notice clears after the next successful request.
+- Linked pull requests read up to 5 pages (500 events) of an Issue's timeline, following the `Link` header. If more remain, the card says the history was only partly checked.
 - Saved Issues keep only a short excerpt, so opening one always refreshes it from GitHub.
 - The URL only carries non-default filters; `language` and `label` are always written because an empty value differs from their defaults.
 
 ## Technology and important files
 
-- React 19, TypeScript, Vite, and npm.
-- `src/App.tsx`: interface, localization, GitHub API/cache, Issue details, filters, and browser persistence.
+- React 19, TypeScript, Vite, Vitest, and npm.
+- `src/App.tsx`: app state, search, hash routing, the detail data loading, and the page layout.
+- `src/components/`: UI pieces (`SearchHero`, `FiltersSidebar`, `IssueCard`, `IssueDetail`, `IssueComments`, `LinkedWork`, `RepositoryContext`, `TokenSettings`, `GuideSection`, `BackToTop`).
+- `src/lib/`: logic without UI. `github-api.ts` (request queue, cache, rate limits, auth header), `github-token.ts` (optional token storage), `filters.ts` (URL ↔ filters, search query), `routes.ts` (hash routes), `markdown.ts`, `issues.ts` (signals, sorting, similar Issues, label colors), `storage.ts`, `guards.ts` (runtime type checks), `format.ts`, `i18n.ts` (all TR/EN copy), `types.ts`.
+- `src/**/*.test.ts(x)` and `src/test/`: Vitest tests, setup, and fixtures.
 - `src/App.css` and `src/index.css`: dark UI, responsive layouts, and interaction styling.
 - `index.html`: document title, favicon, SEO description, and Open Graph tags.
 - `vite.config.ts`: Vite configuration, including the production Preview hostname allowlist and the security headers (see below).
@@ -47,8 +51,14 @@ Use **IssueScout** consistently in the UI, page title, repository, and documenta
 - **Markdown rendering.** Issue and comment Markdown is rendered without raw HTML. Images are replaced by their alt text. Links are resolved against `github.com`, and only `http(s)`/`mailto` links are kept. Links open with `rel="noopener noreferrer nofollow ugc"`.
 - **Hash routes.** `#/issue/owner/repo/number` routes only accept valid GitHub owner/repository names and a positive Issue number, so a crafted link cannot reach other API paths.
 - **URL parameters.** Filter values from the URL are length-limited, like the matching inputs.
+- **Optional GitHub token.** Only well-formed tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`) are accepted. The token lives in sessionStorage by default (gone when the tab closes), or in localStorage if the user ticks *Remember on this device*. `withGitHubAuth` attaches it only to requests whose origin is exactly `https://api.github.com`. On a 401 the token is removed and the request is retried without it. Changing the token resets the stored rate limits. The CSP above is what keeps other scripts from reading the token, so do not loosen `script-src`.
+- **Timeline pagination.** The next-page URL from the `Link` header is only followed if its origin is `https://api.github.com`.
 
-There is currently no dedicated automated unit or browser test script. Validate changes with `npm run lint` and `npm run build`, then perform a browser smoke test for user-visible or runtime behavior.
+## Tests and CI
+
+- `npm test` runs Vitest (jsdom). Unit tests cover filters/URL, hash routes, Markdown link filtering and excerpts, Issue signals/sorting/label contrast, type guards, the API client (cache, rate limits, token header, 401 retry, pagination) and token storage. `src/App.test.tsx` renders the app with a mocked `fetch` and checks search, quick filters, the token panel, Issue navigation and focus.
+- `.github/workflows/ci.yml` runs lint, tests, build and `npm audit` on every push to `main` and every pull request.
+- Before pushing: `npm run lint`, `npm test`, `npm run build`. For visible changes, also smoke-test in a browser at desktop and phone widths.
 
 ## Pterodactyl deployment
 
