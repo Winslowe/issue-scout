@@ -286,6 +286,7 @@ export function IssueDetail({
 
         <aside className="detail-sidebar">
           <RepositoryContext
+            key={`${owner}/${repositoryName}`}
             owner={owner}
             repository={repositoryName}
             locale={locale}
@@ -293,6 +294,7 @@ export function IssueDetail({
             t={t}
           />
           <LinkedWork
+            key={`${owner}/${repositoryName}#${issue.number}`}
             owner={owner}
             repository={repositoryName}
             issueNumber={issue.number}

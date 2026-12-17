@@ -24,7 +24,7 @@ import { formatAbsoluteTime, formatRelativeTime } from './lib/format'
 import {
   announceStaleCacheUse,
   commentsPageSize,
-  defaultApiCacheTime,
+  searchApiCacheTime,
   fetchGitHubResponse,
   getSearchError,
   latestRateLimits,
@@ -313,7 +313,7 @@ function App() {
             headers: { Accept: 'application/vnd.github+json' },
             signal: controller.signal,
           },
-          defaultApiCacheTime,
+          searchApiCacheTime,
           forceRefresh,
         )
 

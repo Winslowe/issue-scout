@@ -173,6 +173,14 @@ issue-scout/
 
 IssueScout reads public GitHub data directly from your browser. Nothing is sent to a separate server, and no GitHub token is needed. Saved Issues, saved searches, preferences, language choice, and checklist progress are stored only in your browser's local storage. Without a token GitHub's unauthenticated limits apply (about 10 searches per minute and 60 other requests per hour), so the app queues and caches requests and tells you when results may be out of date.
 
+To make the hourly quota last, the app saves requests where it can:
+
+- Search results are reused for 2 minutes.
+- Public repository details are kept in local storage for a day and shared across tabs.
+- An Issue opened from the results is not downloaded again.
+- Only the first 100 timeline events are checked for linked Pull Requests; older history loads on request.
+- When fewer than 10 requests are left, the repository and linked-work sections wait for a click, so the Issue and its comments come first.
+
 If you add your own token with the 🔑 button, it stays in this tab only (or in this browser if you tick *Remember on this device*) and is attached only to requests for `api.github.com`. A fine-grained token with read-only access to public repositories is enough. If GitHub rejects it, the app removes it automatically. A strict Content Security Policy lets the page talk only to `api.github.com` and load images only from GitHub avatars, and Issue text is rendered without raw HTML.
 
 ## 🤝 Contributing

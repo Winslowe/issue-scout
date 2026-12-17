@@ -163,6 +163,8 @@ export interface CachedGitHubResponse {
   headers: [string, string][]
   expiresAt: number
   staleUntil: number
+  // Long-lived entries (repository details) are kept across tabs and visits.
+  persistent?: boolean
 }
 
 export interface SavedIssuesState {

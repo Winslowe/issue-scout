@@ -1442,11 +1442,45 @@ h1 span {
   line-height: 1.5;
 }
 
-.repository-context-error p {
+.optional-deferred,
+.linked-work-more {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.linked-work-more [role='alert'] {
+  color: var(--danger);
+}
+
+.linked-work-more .linked-work-empty {
   margin: 0;
 }
 
-.repository-context-error button {
+.repository-context-error p,
+.optional-deferred p,
+.linked-work-more p {
+  margin: 0;
+}
+
+.optional-deferred button,
+.linked-work-more button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.linked-work-more button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.repository-context-error button,
+.optional-deferred button,
+.linked-work-more button {
   justify-self: start;
   min-height: 29px;
   padding: 0 9px;

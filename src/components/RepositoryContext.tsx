@@ -3,6 +3,8 @@ import { formatRelativeTime } from '../lib/format'
 import {
   fetchGitHubResponse,
   getSearchError,
+  hasFreshCache,
+  isCoreQuotaLow,
   repositoryApiCacheTime,
 } from '../lib/github-api'
 import {
@@ -26,6 +28,7 @@ interface RepositoryContextProps {
 }
 
 type RepositoryContextState =
+  | { status: 'deferred' }
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | {
@@ -52,19 +55,27 @@ export function RepositoryContext({
   now,
   t,
 }: RepositoryContextProps) {
-  const [context, setContext] = useState<RepositoryContextState>({
-    status: 'loading',
-  })
+  const repositoryPath = `${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`
+  const [context, setContext] = useState<RepositoryContextState>(() =>
+    isCoreQuotaLow() &&
+    !(
+      hasFreshCache(`https://api.github.com/repos/${repositoryPath}`) &&
+      hasFreshCache(`https://api.github.com/repos/${repositoryPath}/community/profile`)
+    )
+      ? { status: 'deferred' }
+      : { status: 'loading' },
+  )
   const [retryCount, setRetryCount] = useState(0)
   const localeRef = useRef(locale)
+  const isDeferred = context.status === 'deferred'
 
   useEffect(() => {
     localeRef.current = locale
   }, [locale])
 
   useEffect(() => {
+    if (isDeferred) return
     const controller = new AbortController()
-    const repositoryPath = `${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`
 
     const loadContext = async () => {
       try {
@@ -141,12 +152,19 @@ export function RepositoryContext({
 
     void loadContext()
     return () => controller.abort()
-  }, [owner, repository, retryCount])
+  }, [repositoryPath, retryCount, isDeferred])
 
   return (
     <section className="repository-context-card">
       <h2><span className="heading-emoji" aria-hidden="true">📦</span>{t.repositoryContext}</h2>
-      {context.status === 'loading' ? (
+      {context.status === 'deferred' ? (
+        <div className="optional-deferred">
+          <p>{t.optionalDeferred}</p>
+          <button type="button" onClick={() => setContext({ status: 'loading' })}>
+            {t.optionalLoad}
+          </button>
+        </div>
+      ) : context.status === 'loading' ? (
         <p className="repository-context-state" role="status">
           <span className="loading-spinner" aria-hidden="true" />
           {t.repositoryLoading}

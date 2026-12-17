@@ -137,7 +137,11 @@ export const copy = {
     timelineError: 'Could not check linked work.',
     noLinkedPullRequests: 'No linked Pull Requests found.',
     timelinePartial:
-      'This Issue has a very long history; only the most recent part was checked for linked Pull Requests.',
+      'This Issue has a long history; only part of it has been checked for linked Pull Requests.',
+    timelineLoadMore: 'Check older history',
+    optionalDeferred:
+      'Few GitHub requests are left this hour, so this section waits until you ask for it.',
+    optionalLoad: 'Load anyway',
     tokenButton: 'GitHub token',
     tokenButtonActive: 'Token active',
     tokenTitle: 'Use your own GitHub token',
@@ -379,7 +383,11 @@ export const copy = {
     timelineError: 'Bağlantılı çalışmalar kontrol edilemedi.',
     noLinkedPullRequests: 'Bağlantılı Pull Request bulunamadı.',
     timelinePartial:
-      'Bu Issue’nun geçmişi çok uzun; bağlantılı Pull Request’ler için yalnızca en yeni kısmı kontrol edildi.',
+      'Bu Issue’nun geçmişi uzun; bağlantılı Pull Request’ler için şimdilik bir kısmı kontrol edildi.',
+    timelineLoadMore: 'Kalan geçmişi de kontrol et',
+    optionalDeferred:
+      'Bu saat için az GitHub isteği kaldı; bu bölüm sen isteyene kadar bekliyor.',
+    optionalLoad: 'Yine de yükle',
     tokenButton: 'GitHub token',
     tokenButtonActive: 'Token etkin',
     tokenTitle: 'Kendi GitHub token’ını kullan',

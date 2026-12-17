@@ -16,19 +16,33 @@ export const pageSize = 20
 
 export const maxSearchResults = 1000
 
-export const maxCachedResponses = 24
+export const maxCachedResponses = 48
 
 export const maxCachedResponseBytes = 256_000
 
 export const defaultApiCacheTime = 30_000
 
-export const repositoryApiCacheTime = 5 * 60_000
+export const searchApiCacheTime = 2 * 60_000
+
+export const timelineApiCacheTime = 5 * 60_000
+
+// Repository details and community files rarely change, so they are kept for
+// a day in localStorage and shared by every tab and visit.
+export const repositoryApiCacheTime = 24 * 60 * 60_000
 
 export const staleApiCacheTime = 6 * 60 * 60_000
 
 export const maxPersistedApiCacheSize = 400_000
 
+export const maxPersistentCacheEntries = 40
+
+// Below this many core requests, optional sections wait for a click so the
+// remaining quota goes to the Issue and its comments.
+export const lowQuotaThreshold = 10
+
 export const apiCacheStorageKey = 'katki-pusulasi:api-cache'
+
+export const persistentApiCacheStorageKey = 'katki-pusulasi:api-cache-long'
 
 export const rateLimitStorageKey = 'katki-pusulasi:rate-limit'
 
@@ -63,13 +77,32 @@ export function isCachedGitHubResponse(value: unknown): value is CachedGitHubRes
     typeof value.expiresAt === 'number' &&
     Number.isFinite(value.expiresAt) &&
     typeof value.staleUntil === 'number' &&
-    Number.isFinite(value.staleUntil)
+    Number.isFinite(value.staleUntil) &&
+    (value.persistent === undefined || typeof value.persistent === 'boolean')
   )
 }
 
-export function restoreApiCache() {
+function isApiCacheKey(value: unknown): value is string {
+  return typeof value === 'string' && value.startsWith('GET:https://api.github.com/')
+}
+
+// Reading window.localStorage itself throws when storage is blocked.
+function getStorage(kind: 'local' | 'session') {
   try {
-    const serialized = window.sessionStorage.getItem(apiCacheStorageKey)
+    return kind === 'local' ? window.localStorage : window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
+function restoreCacheFrom(
+  storage: Storage | null,
+  key: string,
+  persistent: boolean,
+) {
+  if (!storage) return
+  try {
+    const serialized = storage.getItem(key)
     if (!serialized || serialized.length > maxPersistedApiCacheSize) return
 
     const parsed: unknown = JSON.parse(serialized)
@@ -79,37 +112,107 @@ export function restoreApiCache() {
       if (
         !Array.isArray(entry) ||
         entry.length !== 2 ||
-        typeof entry[0] !== 'string' ||
+        !isApiCacheKey(entry[0]) ||
         !isCachedGitHubResponse(entry[1]) ||
-        entry[1].staleUntil <= Date.now()
+        entry[1].staleUntil <= Date.now() ||
+        Boolean(entry[1].persistent) !== persistent
       ) {
         continue
       }
       githubResponseCache.set(entry[0], entry[1])
     }
-  } catch {
-    githubResponseCache.clear()
-  }
+  } catch {}
 }
 
-export function persistApiCache() {
-  const entries = [...githubResponseCache.entries()]
-    .filter(([, cached]) => cached.staleUntil > Date.now())
-    .slice(-12)
-  let serialized = JSON.stringify(entries)
+export function restoreApiCache() {
+  // Long-lived entries first, so a newer session copy wins.
+  restoreCacheFrom(getStorage('local'), persistentApiCacheStorageKey, true)
+  restoreCacheFrom(getStorage('session'), apiCacheStorageKey, false)
+}
 
+function writeCacheTo(
+  storage: Storage | null,
+  key: string,
+  entries: [string, CachedGitHubResponse][],
+) {
+  if (!storage) return
+  let serialized = JSON.stringify(entries)
   while (serialized.length > maxPersistedApiCacheSize && entries.length > 0) {
     entries.shift()
     serialized = JSON.stringify(entries)
   }
-
   try {
     if (entries.length) {
-      window.sessionStorage.setItem(apiCacheStorageKey, serialized)
+      storage.setItem(key, serialized)
     } else {
-      window.sessionStorage.removeItem(apiCacheStorageKey)
+      storage.removeItem(key)
     }
   } catch {}
+}
+
+export function persistApiCache() {
+  const live = [...githubResponseCache.entries()].filter(
+    ([, cached]) => cached.staleUntil > Date.now(),
+  )
+  writeCacheTo(
+    getStorage('session'),
+    apiCacheStorageKey,
+    live.filter(([, cached]) => !cached.persistent).slice(-12),
+  )
+
+  if (!live.some(([, cached]) => cached.persistent)) return
+  const localStorage = getStorage('local')
+  if (!localStorage) return
+
+  // Keep long-lived entries other tabs saved too, not only this tab's.
+  const persistent = new Map<string, CachedGitHubResponse>()
+  try {
+    const stored: unknown = JSON.parse(
+      localStorage.getItem(persistentApiCacheStorageKey) ?? '[]',
+    )
+    if (Array.isArray(stored)) {
+      for (const entry of stored) {
+        if (
+          Array.isArray(entry) &&
+          entry.length === 2 &&
+          isApiCacheKey(entry[0]) &&
+          isCachedGitHubResponse(entry[1]) &&
+          entry[1].persistent &&
+          entry[1].staleUntil > Date.now()
+        ) {
+          persistent.set(entry[0], entry[1])
+        }
+      }
+    }
+  } catch {}
+  for (const [key, cached] of live) {
+    if (!cached.persistent) continue
+    persistent.delete(key)
+    persistent.set(key, cached)
+  }
+  writeCacheTo(
+    localStorage,
+    persistentApiCacheStorageKey,
+    [...persistent.entries()].slice(-maxPersistentCacheEntries),
+  )
+}
+
+// True when a request for this URL would be answered from the cache.
+export function hasFreshCache(url: string) {
+  const cached = githubResponseCache.get(`GET:${url}`)
+  return Boolean(cached && cached.expiresAt > Date.now())
+}
+
+// Without a token the hourly quota is small; when little of it is left,
+// optional sections ask before spending it.
+export function isCoreQuotaLow() {
+  const core = latestRateLimits.core
+  return Boolean(
+    !getGitHubToken() &&
+      core &&
+      core.remaining <= lowQuotaThreshold &&
+      core.resetAt > Date.now(),
+  )
 }
 
 export function isStoredRateLimit(value: unknown): value is GitHubRateLimit {
@@ -412,7 +515,8 @@ export async function fetchGitHubResponse(
           statusText: response.statusText,
           headers: [...response.headers.entries()],
           expiresAt: Date.now() + cacheTime,
-          staleUntil: Date.now() + staleApiCacheTime,
+          staleUntil: Date.now() + Math.max(cacheTime, staleApiCacheTime),
+          ...(cacheTime >= repositoryApiCacheTime ? { persistent: true } : {}),
         })
         persistApiCache()
       }
