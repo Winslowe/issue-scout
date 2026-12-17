@@ -2097,7 +2097,13 @@ function hasStaleCachedIssueForRoute(route: IssueRoute) {
 
 function getIssueExcerpt(markdown: string, limit = 220) {
   const text = markdown
+    // Issue templates often contain HTML comments and tags; they are not
+    // shown on GitHub, so they should not appear in the excerpt either.
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/<\/?[a-z][^>]*>/gi, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
+    // Markdown escapes such as \` or \* show the character itself.
+    .replace(/\\([\\`*_{}[\]()#+\-.!~|<>])/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
@@ -4440,6 +4446,7 @@ function App() {
                     <div className="issue-meta">
                       <a
                         className="repo-name"
+                        title={getRepositoryName(issue.repository_url)}
                         href={`https://github.com/${getRepositoryName(issue.repository_url)}`}
                         target="_blank"
                         rel="noopener noreferrer"
