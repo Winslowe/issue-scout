@@ -1,0 +1,7 @@
+services:
+  katki-pusulasi:
+    build: .
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    environment:
+      PORT: "${PORT:-8080}"
