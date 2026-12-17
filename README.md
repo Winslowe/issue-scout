@@ -1,10 +1,10 @@
 <div align="center">
 
-# IssueScout
+# 🧭 IssueScout
 
 ### Find your next open-source contribution.
 
-Discover beginner-friendly GitHub Issues, explore project context, and choose a contribution that fits your interests.
+Discover beginner-friendly GitHub Issues, explore project context, and pick a contribution that fits your skills.
 
 [![Live demo](https://img.shields.io/badge/Live-Demo-238636?style=for-the-badge)](https://issue-scout.samurofps.com)
 [![GitHub stars](https://img.shields.io/github/stars/Winslowe/issue-scout?style=flat&logo=github)](https://github.com/Winslowe/issue-scout/stargazers)
@@ -13,44 +13,43 @@ Discover beginner-friendly GitHub Issues, explore project context, and choose a 
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
 
-**[Open the live demo](https://issue-scout.samurofps.com) · [Explore features](#features) · [Run locally](#run-locally) · [Maintainer guide](PROJECT_CONTEXT.md)**
+**[Live demo](https://issue-scout.samurofps.com) · [Features](#-features) · [Quick start](#-quick-start) · [Troubleshooting](#-troubleshooting) · [Türkçe kurulum](#-türkçe-kurulum)**
 
 </div>
 
 <p align="center">
   <a href="https://issue-scout.samurofps.com">
-    <img src="public/issue-scout-home.png" alt="IssueScout homepage showing the GitHub Issue search and filters" width="100%" />
+    <img src="public/issue-scout-home.png" alt="IssueScout homepage with the Issue search, grouped filters, and the first search results" width="100%" />
   </a>
 </p>
 
-## What is IssueScout?
+## 👋 What is IssueScout?
 
-IssueScout is a bilingual web app for finding public GitHub Issues and making the first step into open source less intimidating. Search across GitHub, narrow results with practical filters, and inspect an Issue's discussion and repository context before deciding whether to contribute.
+IssueScout is a web app that makes the first step into open source less intimidating. Search public GitHub Issues, narrow them down with practical filters, and read an Issue's discussion and repository context before you decide to work on it.
 
-The interface is available in **English and Turkish**. IssueScout is read-only: it does not ask for a GitHub login and never posts comments, reactions, or pull requests on your behalf.
+- 🌍 Available in **English and Turkish**.
+- 🔒 **Read-only and login-free**: no GitHub account or token needed, and nothing is ever posted on your behalf.
+- 💾 Your saved Issues, searches, and checklists stay **in your own browser**.
 
-## Features
+## ✨ Features
 
-- **GitHub Issue discovery** — Search public Issues using GitHub's Search Issues API.
-- **Detailed filters** — Narrow by repository, programming language, label, open/closed state, unassigned status, and excluded labels; hide long-inactive Issues.
-- **Useful sorting** — Order by recent updates, creation date, comment activity, reactions, or a local best-match score.
-- **In-app Issue pages** — Read the original Markdown description, comments, linked pull requests, author profiles, labels, milestones, and activity.
-- **Repository context** — See project information and contribution guidance when GitHub makes it available.
-- **Similar Issues** — Find related work in the current result set without an extra search request.
-- **Personal tools** — Save Issues, keep named searches, and track a per-Issue contribution checklist in your browser.
-- **Shareable searches** — Search filters are reflected in the URL so you can share a useful query.
-- **Rate-limit resilience** — Queue API requests, retain a small session cache, and explain when cached data may be stale.
-- **Responsive and accessible UI** — Keyboard focus styles, a skip link, reduced-motion support, and layouts for small screens.
+| | Feature | What it does |
+| --- | --- | --- |
+| 🔍 | **Issue search** | Searches all public GitHub Issues through the GitHub Search API. |
+| 🎯 | **Grouped filters** | Repository, language, label, state, unassigned only, excluded labels, and hiding Issues inactive for 90+ days. |
+| ⚡ | **Quick filters** | One-click chips for `good first issue`, `help wanted`, `bug`, `documentation`, and `enhancement`. |
+| 🧭 | **Smart sorting** | Recently updated, newest, most commented, most reactions, or a local *best match* score based on your experience level. |
+| 📄 | **Issue pages** | Markdown description, comments, linked pull requests, labels, milestone, assignees, and activity summary. |
+| 📦 | **Repository context** | Project description, stars, activity, and links to the README and contribution guide. |
+| 🧩 | **Similar Issues** | Related Issues from the current results, without extra API requests. |
+| ⭐ | **Personal tools** | Save Issues, keep up to 10 named searches, and tick off a per-Issue contribution checklist. |
+| 🔗 | **Shareable links** | Applied filters live in the URL, so you can share a search. |
+| ⏳ | **Rate-limit friendly** | Requests are queued and cached; you get a clear notice when GitHub's limit is reached or data may be stale. |
+| ♿ | **Accessible & responsive** | Keyboard focus styles, skip link, reduced-motion support, and mobile layouts. |
 
-## Live demo
+## 🚀 Quick start
 
-**[https://issue-scout.samurofps.com](https://issue-scout.samurofps.com)**
-
-The demo is hosted on Pterodactyl. Public GitHub API rate limits apply, so results can be temporarily limited during busy periods.
-
-## Run locally
-
-Requirements: **Node.js 22** and npm.
+You only need **Node.js 22 or newer** (npm comes with it). No API key, no database, no configuration.
 
 ```sh
 git clone https://github.com/Winslowe/issue-scout.git
@@ -59,51 +58,154 @@ npm ci
 npm run dev
 ```
 
-Create a production build and serve it locally:
+Then open **http://localhost:5173** in your browser. That's it. 🎉
 
-```sh
-npm run build
-npm run preview -- --host 0.0.0.0 --port 4173
-```
+### Step by step
 
-## Deploy to Pterodactyl
+<details>
+<summary><b>New to Node.js or Git? Follow these steps.</b></summary>
 
-IssueScout can pull its public source from GitHub on each server start. Use a **Node.js 22 Egg**, assign a port, and set its **Startup Command** to:
+1. **Install Node.js 22+** from [nodejs.org](https://nodejs.org/) (choose the LTS version), then check it in a terminal:
 
-```sh
-if [ -d source/.git ]; then git -C source pull --ff-only; else git clone --depth 1 --branch main https://github.com/Winslowe/issue-scout.git source; fi && cd source && npm ci && npm run build && npm run preview -- --host 0.0.0.0 --port $SERVER_PORT
-```
+   ```sh
+   node -v   # should print v22.x or newer
+   npm -v
+   ```
 
-The first start clones the repository; later starts fast-forward `main`, install dependencies, build, and start the preview server. **Restart the Pterodactyl server after pushing changes** to deploy them. The repository is public, so no GitHub token is needed. Allow at least **1 GiB RAM** for installation and builds.
+2. **Install Git** from [git-scm.com](https://git-scm.com/downloads) if `git --version` does not work.
 
-The live hostname is explicitly allowed for Vite Preview in [`vite.config.ts`](vite.config.ts). If you change the public hostname, update `preview.allowedHosts` to that exact hostname, push the change, and restart the server.
+3. **Download the project:**
 
-## Run with Docker
+   ```sh
+   git clone https://github.com/Winslowe/issue-scout.git
+   cd issue-scout
+   ```
+
+   No Git? Click **Code → Download ZIP** on GitHub, extract it, and open a terminal in the extracted folder.
+
+4. **Install dependencies** (only needed once, or after pulling changes):
+
+   ```sh
+   npm ci
+   ```
+
+5. **Start the app:**
+
+   ```sh
+   npm run dev
+   ```
+
+   Open the `Local:` address shown in the terminal, usually **http://localhost:5173**. Press `Ctrl + C` to stop the server.
+
+</details>
+
+### Available scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Starts the development server with hot reload at `http://localhost:5173`. |
+| `npm run build` | Type-checks and creates an optimized production build in `dist/`. |
+| `npm run preview` | Serves the production build locally at `http://localhost:4173`. |
+| `npm run lint` | Runs the linter (oxlint). |
+
+## 🐳 Run with Docker
 
 ```sh
 docker build -t issue-scout .
 docker run --rm -p 8080:8080 -e PORT=8080 issue-scout
 ```
 
-The image builds the app and serves the production files with Nginx. Set `PORT` to the port assigned by your hosting platform.
+Open **http://localhost:8080**. The image builds the app and serves it with Nginx; set `PORT` to whatever port your host expects. With Docker Compose: `docker compose up --build`.
 
-## Built with
+## ☁️ Deploy to Pterodactyl
 
-- React 19 and TypeScript
-- Vite
-- GitHub REST API
-- React Markdown and GitHub Flavored Markdown
-- CSS with a dark, GitHub-inspired visual style
+<details>
+<summary><b>Show the Pterodactyl setup</b></summary>
 
-## Privacy and API limits
+IssueScout can pull its public source from GitHub on every server start. Use a **Node.js 22 Egg**, assign a port, and set the **Startup Command** to:
 
-IssueScout reads public GitHub data directly from the browser. No GitHub token or account is required. Saved Issues, saved searches, preferences, and checklist progress are stored in the current browser only. GitHub's unauthenticated API rate limits apply; the app queues requests and may show cached results with a stale-data notice.
+```sh
+if [ -d source/.git ]; then git -C source pull --ff-only; else git clone --depth 1 --branch main https://github.com/Winslowe/issue-scout.git source; fi && cd source && npm ci && npm run build && npm run preview -- --host 0.0.0.0 --port $SERVER_PORT
+```
 
-## Contributing
+- The first start clones the repository; later starts fast-forward `main`, install, build, and serve.
+- **Restart the server after pushing changes**; a push alone does not redeploy.
+- No GitHub token is needed because the repository is public. Allow at least **1 GiB RAM** for installs and builds.
+- The live hostname is allowed in `preview.allowedHosts` in [`vite.config.ts`](vite.config.ts). If you use a different hostname, add it there.
 
-Issues and pull requests are welcome. Before opening a pull request, please describe the problem or improvement, keep changes focused, and run:
+</details>
+
+## 🛠 Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| `npm ci` fails with an engine or syntax error | Your Node.js is too old. Install Node.js 22+ and run `node -v` to confirm. |
+| `npm ci` says the lockfile is missing | Make sure you are inside the `issue-scout` folder (`cd issue-scout`). |
+| Port 5173 is already in use | Vite picks the next free port automatically; use the address shown in the terminal. |
+| "GitHub API request limit reached" | GitHub allows about 10 searches per minute without a login. Wait for the countdown shown in the app. |
+| `Blocked request. This host is not allowed` on `npm run preview` | Add your hostname to `preview.allowedHosts` in `vite.config.ts`. |
+
+## 🗂 Project structure
+
+```text
+issue-scout/
+├─ public/              # Static files (favicon, README screenshot)
+├─ src/
+│  ├─ App.tsx           # UI, translations, GitHub API client and cache, filters
+│  ├─ App.css           # Component styles and responsive layouts
+│  ├─ index.css         # Theme tokens and global styles
+│  └─ main.tsx          # React entry point
+├─ index.html           # Page title and meta tags
+├─ vite.config.ts       # Vite config (preview host allowlist)
+├─ Dockerfile           # Production image with Nginx
+└─ PROJECT_CONTEXT.md   # Maintainer and deployment notes
+```
+
+## 🔐 Privacy and API limits
+
+IssueScout reads public GitHub data directly from your browser. Nothing is sent to a separate server, and no GitHub token is used. Saved Issues, saved searches, preferences, language choice, and checklist progress are stored only in your browser's local storage. GitHub's unauthenticated limits apply (about 10 searches per minute and 60 other requests per hour), so the app queues and caches requests and tells you when results may be out of date.
+
+## 🤝 Contributing
+
+Issues and pull requests are welcome! Please describe the problem or improvement, keep changes focused, and make sure these pass before opening a pull request:
 
 ```sh
 npm run lint
 npm run build
 ```
+
+Maintainer and deployment details are in [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
+## 🇹🇷 Türkçe kurulum
+
+<details>
+<summary><b>Kurulum adımlarını Türkçe göster</b></summary>
+
+IssueScout, GitHub’daki açık Issue’ları aramanı, filtrelemeni ve sana uygun ilk katkıyı bulmanı sağlayan bir web uygulamasıdır. Giriş yapman ya da token oluşturman gerekmez.
+
+1. [nodejs.org](https://nodejs.org/) adresinden **Node.js 22 veya üstünü** (LTS) kur. Terminalde `node -v` yazınca `v22` veya daha yeni bir sürüm görmelisin.
+2. Projeyi indir:
+
+   ```sh
+   git clone https://github.com/Winslowe/issue-scout.git
+   cd issue-scout
+   ```
+
+   Git yoksa GitHub’da **Code → Download ZIP** ile indirip klasörü aç.
+3. Bağımlılıkları kur (bir kez yeterli):
+
+   ```sh
+   npm ci
+   ```
+
+4. Uygulamayı başlat:
+
+   ```sh
+   npm run dev
+   ```
+
+5. Tarayıcıda **http://localhost:5173** adresini aç. Sağ üstteki **TR / EN** düğmesiyle dili değiştirebilirsin. Durdurmak için terminalde `Ctrl + C`.
+
+Docker ile çalıştırmak istersen: `docker build -t issue-scout .` ve ardından `docker run --rm -p 8080:8080 issue-scout`, sonra **http://localhost:8080**.
+
+</details>

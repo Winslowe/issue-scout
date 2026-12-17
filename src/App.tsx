@@ -159,11 +159,16 @@ interface IssueRoute {
   number: number
 }
 
+type RateLimitResource = 'core' | 'search'
+
 interface GitHubRateLimit {
+  resource: RateLimitResource
   remaining: number
   limit: number
   resetAt: number
 }
+
+type RateLimitSnapshot = Partial<Record<RateLimitResource, GitHubRateLimit>>
 
 interface CachedGitHubResponse {
   body: string
@@ -185,9 +190,9 @@ const maxPersistedApiCacheSize = 400_000
 const apiCacheStorageKey = 'katki-pusulasi:api-cache'
 const rateLimitStorageKey = 'katki-pusulasi:rate-limit'
 const githubResponseCache = new Map<string, CachedGitHubResponse>()
-const rateLimitListeners = new Set<(rateLimit: GitHubRateLimit) => void>()
+const rateLimitListeners = new Set<(rateLimits: RateLimitSnapshot) => void>()
 const staleCacheListeners = new Set<(showingStaleCache: boolean) => void>()
-let latestRateLimit: GitHubRateLimit | null = null
+let latestRateLimits: RateLimitSnapshot = {}
 let showingStaleCache = false
 let githubRequestQueue = Promise.resolve()
 
@@ -259,36 +264,50 @@ function persistApiCache() {
   } catch {}
 }
 
+function isStoredRateLimit(value: unknown): value is GitHubRateLimit {
+  return (
+    isRecord(value) &&
+    (value.resource === 'core' || value.resource === 'search') &&
+    typeof value.remaining === 'number' &&
+    Number.isFinite(value.remaining) &&
+    typeof value.limit === 'number' &&
+    Number.isFinite(value.limit) &&
+    typeof value.resetAt === 'number' &&
+    Number.isFinite(value.resetAt) &&
+    value.resetAt > Date.now()
+  )
+}
+
 function restoreRateLimit() {
   try {
     const serialized = window.sessionStorage.getItem(rateLimitStorageKey)
     if (!serialized) return
     const parsed: unknown = JSON.parse(serialized)
-    if (
-      isRecord(parsed) &&
-      typeof parsed.remaining === 'number' &&
-      Number.isFinite(parsed.remaining) &&
-      typeof parsed.limit === 'number' &&
-      Number.isFinite(parsed.limit) &&
-      typeof parsed.resetAt === 'number' &&
-      Number.isFinite(parsed.resetAt) &&
-      parsed.resetAt > Date.now()
-    ) {
-      latestRateLimit = {
-        remaining: parsed.remaining,
-        limit: parsed.limit,
-        resetAt: parsed.resetAt,
-      }
+    if (!Array.isArray(parsed)) return
+    for (const entry of parsed) {
+      if (isStoredRateLimit(entry)) latestRateLimits[entry.resource] = entry
     }
   } catch {
-    latestRateLimit = null
+    latestRateLimits = {}
   }
 }
 
 restoreApiCache()
 restoreRateLimit()
 
-function updateRateLimitFromResponse(response: Response) {
+function getRateLimitResource(url: string): RateLimitResource {
+  return url.startsWith('https://api.github.com/search/') ? 'search' : 'core'
+}
+
+function updateRateLimitFromResponse(
+  response: Response,
+  fallbackResource: RateLimitResource,
+) {
+  const resourceHeader = response.headers.get('x-ratelimit-resource')
+  const resource =
+    resourceHeader === 'search' || resourceHeader === 'core'
+      ? resourceHeader
+      : fallbackResource
   const remainingHeader = response.headers.get('x-ratelimit-remaining')
   const limitHeader = response.headers.get('x-ratelimit-limit')
   const resetHeader = response.headers.get('x-ratelimit-reset')
@@ -305,25 +324,28 @@ function updateRateLimitFromResponse(response: Response) {
     return
   }
 
-  publishRateLimit({ remaining, limit, resetAt: reset * 1000 })
+  publishRateLimit({ resource, remaining, limit, resetAt: reset * 1000 })
 }
 
 function publishRateLimit(updatedRateLimit: GitHubRateLimit) {
-  latestRateLimit = updatedRateLimit
+  latestRateLimits = {
+    ...latestRateLimits,
+    [updatedRateLimit.resource]: updatedRateLimit,
+  }
   try {
     window.sessionStorage.setItem(
       rateLimitStorageKey,
-      JSON.stringify(updatedRateLimit),
+      JSON.stringify(Object.values(latestRateLimits)),
     )
   } catch {}
-  rateLimitListeners.forEach((listener) => listener(updatedRateLimit))
+  rateLimitListeners.forEach((listener) => listener(latestRateLimits))
 }
 
 function subscribeToRateLimit(
-  listener: (rateLimit: GitHubRateLimit) => void,
+  listener: (rateLimits: RateLimitSnapshot) => void,
 ) {
   rateLimitListeners.add(listener)
-  if (latestRateLimit) listener(latestRateLimit)
+  listener(latestRateLimits)
   return () => {
     rateLimitListeners.delete(listener)
   }
@@ -332,6 +354,12 @@ function subscribeToRateLimit(
 function announceStaleCacheUse() {
   showingStaleCache = true
   staleCacheListeners.forEach((listener) => listener(true))
+}
+
+function clearStaleCacheNotice() {
+  if (!showingStaleCache) return
+  showingStaleCache = false
+  staleCacheListeners.forEach((listener) => listener(false))
 }
 
 function subscribeToStaleCache(
@@ -357,8 +385,8 @@ function responseFromCache(cached: CachedGitHubResponse, isStale: boolean) {
   })
 }
 
-function getRateLimitResponse() {
-  const rateLimit = latestRateLimit
+function getRateLimitResponse(resource: RateLimitResource) {
+  const rateLimit = latestRateLimits[resource]
   return new Response(
     JSON.stringify({ message: 'API rate limit exceeded' }),
     {
@@ -436,15 +464,17 @@ async function fetchGitHubResponse(
       method === 'GET' &&
       mostRecentCache !== undefined &&
       mostRecentCache.staleUntil > requestTime
+    const resource = getRateLimitResource(url)
+    const resourceLimit = latestRateLimits[resource]
     const rateLimitReached = Boolean(
-      latestRateLimit &&
-        latestRateLimit.remaining <= 0 &&
-        latestRateLimit.resetAt > requestTime,
+      resourceLimit &&
+        resourceLimit.remaining <= 0 &&
+        resourceLimit.resetAt > requestTime,
     )
     if (rateLimitReached) {
       return hasStaleCache
         ? responseFromCache(mostRecentCache, true)
-        : getRateLimitResponse()
+        : getRateLimitResponse(resource)
     }
 
     let response: Response
@@ -456,32 +486,33 @@ async function fetchGitHubResponse(
       throw error
     }
 
-    updateRateLimitFromResponse(response)
+    updateRateLimitFromResponse(response, resource)
+    if (response.ok) clearStaleCacheNotice()
 
     if (method === 'GET' && !response.ok) {
       const errorBody = await response.clone().text()
       if (isRateLimitResponse(response, errorBody)) {
-        if (
-          response.status === 429 ||
-          latestRateLimit?.remaining !== 0
-        ) {
+        const currentLimit = latestRateLimits[resource]
+        if (response.status === 429 || currentLimit?.remaining !== 0) {
+          // Secondary limits send retry-after, which is far shorter than the
+          // primary-limit reset time, so prefer it when present.
           const retryAfter = Number(response.headers.get('retry-after'))
           const resetFromHeader = Number(
             response.headers.get('x-ratelimit-reset'),
           )
           publishRateLimit({
+            resource,
             remaining: 0,
             limit:
               Number(response.headers.get('x-ratelimit-limit')) ||
-              latestRateLimit?.limit ||
+              currentLimit?.limit ||
               60,
             resetAt:
-              (Number.isFinite(resetFromHeader) && resetFromHeader > 0
-                ? resetFromHeader * 1000
-                : latestRateLimit?.resetAt) ??
-              (Number.isFinite(retryAfter) && retryAfter > 0
+              Number.isFinite(retryAfter) && retryAfter > 0
                 ? Date.now() + retryAfter * 1000
-                : Date.now() + 60_000),
+                : Number.isFinite(resetFromHeader) && resetFromHeader > 0
+                  ? resetFromHeader * 1000
+                  : currentLimit?.resetAt ?? Date.now() + 60_000,
           })
         }
         if (hasStaleCache) return responseFromCache(mostRecentCache, true)
@@ -568,22 +599,75 @@ function readFiltersFromUrl(preferredLanguage = ''): IssueFilters {
 
 function writeFiltersToUrl(filters: IssueFilters) {
   const params = new URLSearchParams()
-  params.set('q', filters.query.trim())
-  params.set('repo', filters.repository.trim())
+  const query = filters.query.trim()
+  const repository = filters.repository.trim()
+  const excludedLabels = filters.excludeLabels.trim()
+
+  if (query) params.set('q', query)
+  if (repository) params.set('repo', repository)
+  // Language and label are always written: an empty value is meaningful
+  // because their defaults (saved preference / "good first issue") differ.
   params.set('language', filters.language)
   params.set('label', filters.label)
-  params.set('unassigned', filters.unassignedOnly ? '1' : '0')
-  params.set('hide-stale', filters.hideStale ? '1' : '0')
-  params.set('exclude-labels', filters.excludeLabels.trim())
-  params.set('state', filters.state)
-  params.set('sort', filters.sort)
-  params.set('order', filters.order)
+  if (filters.unassignedOnly) params.set('unassigned', '1')
+  if (filters.hideStale) params.set('hide-stale', '1')
+  if (excludedLabels) params.set('exclude-labels', excludedLabels)
+  if (filters.state !== initialFilters.state) params.set('state', filters.state)
+  if (filters.sort !== initialFilters.sort) params.set('sort', filters.sort)
+  if (filters.order !== initialFilters.order) params.set('order', filters.order)
 
   window.history.replaceState(
     null,
     '',
     `${window.location.pathname}?${params.toString()}${window.location.hash}`,
   )
+}
+
+function countActiveFilters(filters: IssueFilters) {
+  return [
+    filters.repository.trim() !== '',
+    filters.language !== '',
+    filters.label !== '',
+    filters.unassignedOnly,
+    filters.hideStale,
+    filters.excludeLabels.trim() !== '',
+    filters.state !== initialFilters.state,
+  ].filter(Boolean).length
+}
+
+function areFiltersEqual(left: IssueFilters, right: IssueFilters) {
+  return (
+    left.query.trim() === right.query.trim() &&
+    left.repository.trim() === right.repository.trim() &&
+    left.language === right.language &&
+    left.label === right.label &&
+    left.unassignedOnly === right.unassignedOnly &&
+    left.hideStale === right.hideStale &&
+    left.excludeLabels.trim() === right.excludeLabels.trim() &&
+    left.state === right.state &&
+    left.sort === right.sort &&
+    (left.sort === 'fit' || left.order === right.order)
+  )
+}
+
+const localeStorageKey = 'katki-pusulasi:locale'
+
+function readLocale(): Locale {
+  try {
+    const stored = window.localStorage.getItem(localeStorageKey)
+    if (stored === 'tr' || stored === 'en') return stored
+  } catch {
+    // Fall through to the browser language.
+  }
+  return window.navigator.language.toLowerCase().startsWith('tr') ? 'tr' : 'en'
+}
+
+function storeLocale(locale: Locale) {
+  try {
+    window.localStorage.setItem(localeStorageKey, locale)
+  } catch {
+    // The selected language still applies for this visit.
+  }
 }
 
 const languages = [
@@ -613,6 +697,14 @@ const labels = [
   'enhancement',
 ]
 
+const labelEmoji: Record<string, string> = {
+  'good first issue': '🌱',
+  'help wanted': '🙋',
+  bug: '🐛',
+  documentation: '📝',
+  enhancement: '✨',
+}
+
 const copy = {
   en: {
     pageTitle: 'IssueScout — GitHub Issue Discovery',
@@ -622,11 +714,18 @@ const copy = {
     headlineFirst: 'Find your next',
     headlineSecond: 'open-source Issue.',
     description:
-      'Discover open GitHub Issues and narrow them down by Repository, Language, Label, State, and Sort.',
+      'Discover open GitHub Issues, narrow them down by repository, language, label, and state, and pick the contribution that fits you.',
     searchLabel: 'Search Issues',
     searchPlaceholder: 'Issue title or keyword (e.g. accessibility)',
     filters: 'Filters',
     clearFilters: 'Clear filters',
+    activeFilters: '{count} active',
+    noActiveFilters: 'No filters applied',
+    groupScope: 'Where to look',
+    groupStatus: 'State & sorting',
+    groupRefine: 'Refine results',
+    unsavedChanges: 'You have changes that are not applied yet.',
+    savedSearchesHint: 'Store the current search and reopen it later.',
     repository: 'Repository',
     repositoryPlaceholder: 'owner/repository',
     language: 'Language',
@@ -823,27 +922,34 @@ const copy = {
   tr: {
     pageTitle: 'IssueScout — GitHub Issue Keşfi',
     brandLabel: 'IssueScout ana sayfa',
-    headerNote: 'GitHub Issues Explorer',
+    headerNote: 'GitHub Issue gezgini',
     eyebrow: 'AÇIK KAYNAK KATKILARI',
     headlineFirst: 'Sıradaki katkını',
     headlineSecond: 'GitHub Issue’larında bul.',
     description:
-      'Açık GitHub Issue’larını keşfet; Repository, Language, Label, State ve Sort filtreleriyle daralt.',
+      'Açık GitHub Issue’larını keşfet; repository, dil, label ve duruma göre daralt, sana uygun katkıyı seç.',
     searchLabel: 'Issue ara',
     searchPlaceholder: 'Issue başlığı veya anahtar kelime (örn. erişilebilirlik)',
     filters: 'Filtreler',
     clearFilters: 'Filtreleri temizle',
+    activeFilters: '{count} aktif',
+    noActiveFilters: 'Filtre uygulanmadı',
+    groupScope: 'Nerede aransın',
+    groupStatus: 'Durum ve sıralama',
+    groupRefine: 'Sonuçları inceltin',
+    unsavedChanges: 'Henüz uygulanmamış değişikliklerin var.',
+    savedSearchesHint: 'Mevcut aramayı kaydet, sonra tek tıkla tekrar aç.',
     repository: 'Repository',
     repositoryPlaceholder: 'sahip/proje',
-    language: 'Language',
+    language: 'Dil',
     anyLanguage: 'Tüm diller',
     label: 'Label',
     anyLabel: 'Tüm label’lar',
-    state: 'State',
-    open: 'Open',
-    closed: 'Closed',
+    state: 'Durum',
+    open: 'Açık',
+    closed: 'Kapalı',
     anyState: 'Tüm durumlar',
-    sort: 'Sort',
+    sort: 'Sıralama',
     recentlyUpdated: 'Son güncellenen',
     newest: 'En yeni',
     mostCommented: 'En çok yorumlanan',
@@ -859,7 +965,7 @@ const copy = {
     excludeLabels: 'Hariç tutulacak label’lar',
     excludeLabelsPlaceholder: 'duplicate, wontfix',
     excludeLabelsHint: 'Virgülle ayır; GitHub label adlarını birebir yaz.',
-    order: 'Order',
+    order: 'Yön',
     descending: 'Azalan',
     ascending: 'Artan',
     search: 'Ara',
@@ -992,10 +1098,10 @@ const copy = {
     copyDraft: 'Taslağı kopyala',
     draftCopied: 'Taslak kopyalandı. Hazır olduğunda GitHub tartışmasına yapıştır.',
     copyDraftError: 'Panoya erişilemiyor. Taslağı seçip kendin kopyalayabilirsin.',
-    checklistKicker: 'CONTRIBUTION CHECKLIST',
+    checklistKicker: 'KATKI KONTROL LİSTESİ',
     checklistTitle: 'İlk katkını yap.',
     checklistDescription:
-      'Her repository’nin süreci farklıdır. Başlamadan önce contribution guidelines dosyasını kontrol et.',
+      'Her repository’nin süreci farklıdır. Başlamadan önce projenin katkı rehberini (CONTRIBUTING) kontrol et.',
     stepOneTitle: 'Issue’ı oku',
     stepOneDescription:
       'Beklentileri, tartışmayı ve repository yönergelerini incele.',
@@ -1063,12 +1169,6 @@ function isGitHubIssueComment(value: unknown): value is GitHubIssueComment {
     (value.user === null ||
       value.user === undefined ||
       isGitHubUser(value.user)) &&
-    (value.assignees === undefined ||
-      (Array.isArray(value.assignees) &&
-        value.assignees.every(isGitHubUser))) &&
-    (value.milestone === undefined ||
-      value.milestone === null ||
-      isGitHubMilestone(value.milestone)) &&
     (typeof value.body === 'string' || value.body === null) &&
     typeof value.created_at === 'string' &&
     !Number.isNaN(Date.parse(value.created_at)) &&
@@ -1288,7 +1388,7 @@ function RepositoryContext({
 
   return (
     <section className="repository-context-card">
-      <h2>{t.repositoryContext}</h2>
+      <h2><span className="heading-emoji" aria-hidden="true">📦</span>{t.repositoryContext}</h2>
       {context.status === 'loading' ? (
         <p className="repository-context-state" role="status">
           <span className="loading-spinner" aria-hidden="true" />
@@ -1334,14 +1434,16 @@ function RepositoryContext({
           </dl>
           <div className="repository-guide-links">
             <a href={context.readmeUrl} target="_blank" rel="noopener noreferrer">
-              {t.repositoryReadme} <span aria-hidden="true">↗</span>
+              <span aria-hidden="true">📘</span> {t.repositoryReadme}{' '}
+              <span aria-hidden="true">↗</span>
             </a>
             <a
               href={context.contributingUrl}
               target="_blank"
               rel="noopener noreferrer"
             >
-              {t.repositoryContributing} <span aria-hidden="true">↗</span>
+              <span aria-hidden="true">🤝</span> {t.repositoryContributing}{' '}
+              <span aria-hidden="true">↗</span>
             </a>
           </div>
         </>
@@ -1425,7 +1527,7 @@ function LinkedWork({
 
   return (
     <section className="linked-work-card">
-      <h2>{t.relatedWork}</h2>
+      <h2><span className="heading-emoji" aria-hidden="true">🔗</span>{t.relatedWork}</h2>
       {state.status === 'loading' ? (
         <p className="repository-context-state" role="status">
           <span className="loading-spinner" aria-hidden="true" />
@@ -1783,6 +1885,29 @@ function getIssueSignalLabel(signal: IssueSignal, t: Copy) {
   return labelsBySignal[signal]
 }
 
+const signalEmoji: Record<IssueSignal, string> = {
+  beginner: '🌱',
+  helpWanted: '🙋',
+  unassigned: '✅',
+  assigned: '👤',
+  stale: '💤',
+  closed: '🔒',
+  noLabels: '🏷️',
+}
+
+function sortIssuesByFit(
+  issues: GitHubIssue[],
+  preferences: UserPreferences,
+  now: number,
+) {
+  return [...issues].sort(
+    (left, right) =>
+      getRecommendationScore(right, preferences, now) -
+        getRecommendationScore(left, preferences, now) ||
+      Date.parse(right.updated_at) - Date.parse(left.updated_at),
+  )
+}
+
 function getRecommendationScore(
   issue: GitHubIssue,
   preferences: UserPreferences,
@@ -2044,14 +2169,15 @@ function buildGitHubQuery(filters: IssueFilters) {
   }
   if (filters.repository) queryParts.push(`repo:${filters.repository}`)
   if (filters.language) queryParts.push(`language:${filters.language}`)
-  if (filters.label) queryParts.push(`label:"${filters.label}"`)
+  const escapeLabel = (value: string) =>
+    value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  if (filters.label) queryParts.push(`label:"${escapeLabel(filters.label)}"`)
   filters.excludeLabels
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
     .forEach((item) => {
-      const escapedLabel = item.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-      queryParts.push(`-label:"${escapedLabel}"`)
+      queryParts.push(`-label:"${escapeLabel(item)}"`)
     })
 
   return queryParts.join(' ')
@@ -2157,7 +2283,7 @@ function IssueComments({
       <div className="conversation-heading">
         <div>
           <p className="section-kicker">{t.conversationTitle}</p>
-          <h2 id="conversation-title">{t.commentsHeading}</h2>
+          <h2 id="conversation-title"><span className="heading-emoji" aria-hidden="true">💬</span>{t.commentsHeading}</h2>
         </div>
         <span className="conversation-count">
           {totalComments} {totalComments === 1 ? t.comment : t.comments}
@@ -2393,22 +2519,23 @@ function IssueDetail({
             className="time-chip time-chip-opened"
             title={`${t.opened} ${formatAbsoluteTime(issue.created_at, locale)}`}
           >
-            <span className="time-chip-icon" aria-hidden="true">◷</span>
+            <span className="time-chip-icon" aria-hidden="true">🕒</span>
             {t.opened} {formatRelativeTime(issue.created_at, locale, now)}
           </span>
           <span
             className="time-chip time-chip-updated"
             title={`${t.updated} ${formatAbsoluteTime(issue.updated_at, locale)}`}
           >
-            <span className="time-chip-icon" aria-hidden="true">↻</span>
+            <span className="time-chip-icon" aria-hidden="true">🔄</span>
             {t.updated} {formatRelativeTime(issue.updated_at, locale, now)}
           </span>
           <span className="time-chip time-chip-comments">
+            <span aria-hidden="true">💬</span>
             {issue.comments} {issue.comments === 1 ? t.comment : t.comments}
           </span>
           {issue.reactions && issue.reactions.total_count > 0 && (
             <span className="time-chip time-chip-reactions">
-              <span aria-hidden="true">♥</span>{' '}
+              <span aria-hidden="true">❤️</span>{' '}
               {new Intl.NumberFormat(locale).format(
                 issue.reactions.total_count,
               )}{' '}
@@ -2420,10 +2547,9 @@ function IssueDetail({
           <button
             className={`save-issue-button${isSaved ? ' is-saved' : ''}`}
             type="button"
-            aria-pressed={isSaved}
             onClick={() => onToggleSaved(issue)}
           >
-            <span aria-hidden="true">{isSaved ? '★' : '☆'}</span>
+            <span aria-hidden="true">{isSaved ? '⭐' : '☆'}</span>
             {isSaved ? t.removeSavedIssue : t.saveIssue}
           </button>
           {savedStorageError && (
@@ -2449,7 +2575,7 @@ function IssueDetail({
 
       {alerts.length > 0 && (
         <section className="issue-alerts" aria-label={t.contributionSignals}>
-          <h2>{t.contributionSignals}</h2>
+          <h2><span className="heading-emoji" aria-hidden="true">⚠️</span>{t.contributionSignals}</h2>
           <ul>
             {alerts.map((signal) => (
               <li
@@ -2471,7 +2597,7 @@ function IssueDetail({
         <div className="detail-main-column">
           <article className="issue-content-card">
             <div className="detail-card-header">
-              <span>{t.issueDescription}</span>
+              <span><span className="heading-emoji" aria-hidden="true">📄</span>{t.issueDescription}</span>
               <a
                 href={issue.html_url}
                 target="_blank"
@@ -2541,7 +2667,7 @@ function IssueDetail({
             t={t}
           />
           <section className="activity-summary-card" aria-labelledby="activity-summary-title">
-            <h2 id="activity-summary-title">{t.activitySummary}</h2>
+            <h2 id="activity-summary-title"><span className="heading-emoji" aria-hidden="true">📊</span>{t.activitySummary}</h2>
             <dl>
               <div>
                 <dt>{t.lastActivity}</dt>
@@ -2575,7 +2701,7 @@ function IssueDetail({
             </dl>
           </section>
           <section className="similar-issues-card" aria-labelledby="similar-issues-title">
-            <h2 id="similar-issues-title">{t.similarIssues}</h2>
+            <h2 id="similar-issues-title"><span className="heading-emoji" aria-hidden="true">🧩</span>{t.similarIssues}</h2>
             {similarIssues.length ? (
               <ul>
                 {similarIssues.map((similarIssue) => (
@@ -2598,7 +2724,7 @@ function IssueDetail({
             )}
           </section>
           <section className="issue-context-card">
-            <h2>{t.issueDetails}</h2>
+            <h2><span className="heading-emoji" aria-hidden="true">📌</span>{t.issueDetails}</h2>
             <div className="issue-context-row">
               <span className="context-label">{t.assignees}</span>
               {issue.assignees?.length ? (
@@ -2655,7 +2781,7 @@ function IssueDetail({
               </svg>
             </div>
             <p className="support-kicker">{t.supportKicker}</p>
-            <h2>{t.needHelp}</h2>
+            <h2><span className="heading-emoji" aria-hidden="true">🤝</span>{t.needHelp}</h2>
             <p className="support-description">{t.helpIntro}</p>
             <fieldset className="contribution-checklist">
               <legend>{t.contributionChecklistTitle}</legend>
@@ -2710,7 +2836,7 @@ function IssueDetail({
               disabled={!draft.trim()}
               onClick={() => void copyDraft()}
             >
-              {t.copyDraft}
+              <span aria-hidden="true">📋</span> {t.copyDraft}
             </button>
             {draftMessage && (
               <p className="draft-status" role="status">
@@ -2725,10 +2851,14 @@ function IssueDetail({
 }
 
 function App() {
-  const [locale, setLocale] = useState<Locale>('tr')
+  const [locale, setLocaleState] = useState<Locale>(readLocale)
+  const setLocale = (nextLocale: Locale) => {
+    setLocaleState(nextLocale)
+    storeLocale(nextLocale)
+  }
   const t = copy[locale]
-  const [rateLimit, setRateLimit] = useState<GitHubRateLimit | null>(
-    () => latestRateLimit,
+  const [rateLimits, setRateLimits] = useState<RateLimitSnapshot>(
+    () => latestRateLimits,
   )
   const [showingCachedData, setShowingCachedData] = useState(
     () => showingStaleCache,
@@ -2804,9 +2934,10 @@ function App() {
   const activeRequest = useRef<AbortController | null>(null)
   const commentsRequest = useRef<AbortController | null>(null)
   const didAutoSearch = useRef(false)
+  const issueHistoryDepth = useRef(0)
   const localeRef = useRef(locale)
 
-  useEffect(() => subscribeToRateLimit(setRateLimit), [])
+  useEffect(() => subscribeToRateLimit(setRateLimits), [])
   useEffect(() => subscribeToStaleCache(setShowingCachedData), [])
   useEffect(() => {
     if (
@@ -2957,28 +3088,17 @@ function App() {
         }
 
         setIssues((currentIssues) => {
-          let nextIssues = result.items
-          if (page > 1) {
-            const existingUrls = new Set(
-              currentIssues.map((issue) => issue.html_url),
-            )
-            nextIssues = [
-              ...currentIssues,
-              ...result.items.filter(
-                (issue) => !existingUrls.has(issue.html_url),
-              ),
-            ]
-          }
+          if (page === 1) return result.items
 
-          if (filters.sort !== 'fit') return nextIssues
-
-          const recommendationNow = Date.now()
-          return [...nextIssues].sort(
-            (left, right) =>
-              getRecommendationScore(right, preferences, recommendationNow) -
-                getRecommendationScore(left, preferences, recommendationNow) ||
-              Date.parse(right.updated_at) - Date.parse(left.updated_at),
+          const existingUrls = new Set(
+            currentIssues.map((issue) => issue.html_url),
           )
+          return [
+            ...currentIssues,
+            ...result.items.filter(
+              (issue) => !existingUrls.has(issue.html_url),
+            ),
+          ]
         })
         setTotalCount(result.total_count)
         setLoadedPages(page)
@@ -3008,7 +3128,7 @@ function App() {
         }
       }
     },
-    [locale, preferences],
+    [locale],
   )
 
   useEffect(() => {
@@ -3038,6 +3158,13 @@ function App() {
         : null
       commentsRequest.current?.abort()
       commentsRequest.current = null
+      const historyState: unknown = window.history.state
+      issueHistoryDepth.current =
+        nextRoute &&
+        isRecord(historyState) &&
+        typeof historyState.issueDepth === 'number'
+          ? historyState.issueDepth
+          : 0
       setIssueRoute(nextRoute)
       setDetailIssue(cachedIssue)
       setDetailLoading(nextRoute !== null && cachedIssue === null)
@@ -3067,10 +3194,13 @@ function App() {
 
   useEffect(() => {
     if (!issueRoute) return
+    // Saved Issues only keep a short plain-text excerpt and may be outdated,
+    // so they are shown immediately but always refreshed from GitHub.
     if (
       detailReloadCounter === 0 &&
       detailIssue &&
-      issueMatchesRoute(detailIssue, issueRoute)
+      issueMatchesRoute(detailIssue, issueRoute) &&
+      !savedState.items.includes(detailIssue)
     ) {
       return
     }
@@ -3124,7 +3254,7 @@ function App() {
 
     void loadIssue()
     return () => controller.abort()
-  }, [issueRoute, detailIssue, detailReloadCounter])
+  }, [issueRoute, detailIssue, detailReloadCounter, savedState.items])
 
   useEffect(() => {
     if (!issueRoute || !detailIssue || detailIssue.comments === 0) return
@@ -3316,12 +3446,14 @@ function App() {
   const resetFilters = () => {
     const clearedFilters = {
       ...initialFilters,
-      language: preferences.preferredLanguage,
+      language: '',
       label: '',
       unassignedOnly: false,
       hideStale: false,
       excludeLabels: '',
     }
+    updatePreferences({ preferredLanguage: '' })
+    setSelectedSavedSearchId('')
     setQuery(initialFilters.query)
     setRepository(initialFilters.repository)
     setLanguage(initialFilters.language)
@@ -3342,18 +3474,29 @@ function App() {
       return
     }
 
+    // Update the route together with the Issue so the detail effects never
+    // see the new Issue paired with the previous route.
+    setIssueRoute({ owner, repository: repositoryName, number: issue.number })
     setDetailIssue(issue)
     setDetailLoading(false)
     setDetailError('')
+    setDetailReloadCounter(0)
     commentsRequest.current?.abort()
     commentsRequest.current = null
     setIssueComments([])
-    setCommentsLoading(true)
+    setCommentsLoading(issue.comments > 0)
     setCommentsLoadingMore(false)
     setCommentsError('')
     setCommentsPage(0)
     setHasMoreComments(false)
+    const nextDepth = issueHistoryDepth.current + 1
+    issueHistoryDepth.current = nextDepth
     window.location.hash = `#/issue/${encodeURIComponent(owner)}/${encodeURIComponent(repositoryName)}/${issue.number}`
+    window.history.replaceState(
+      { issueDepth: nextDepth },
+      '',
+      window.location.href,
+    )
     window.scrollTo({
       top: 0,
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -3365,6 +3508,14 @@ function App() {
   const closeIssue = () => {
     commentsRequest.current?.abort()
     commentsRequest.current = null
+    if (issueHistoryDepth.current > 0) {
+      // Return through history so the browser Back button keeps working;
+      // the hashchange handler resets the detail state.
+      const depth = issueHistoryDepth.current
+      issueHistoryDepth.current = 0
+      window.history.go(-depth)
+      return
+    }
     window.history.replaceState(
       null,
       '',
@@ -3439,6 +3590,17 @@ function App() {
   }
 
   const numberFormat = new Intl.NumberFormat(locale === 'tr' ? 'tr-TR' : 'en-US')
+  // The search quota is only 10 requests a minute, so warn about it only
+  // once it is exhausted; warn about the hourly core quota a little earlier.
+  const rateLimit =
+    [rateLimits.search, rateLimits.core].find(
+      (item) => item && item.remaining <= 0 && item.resetAt > now,
+    ) ??
+    (rateLimits.core &&
+    rateLimits.core.remaining <= 10 &&
+    rateLimits.core.resetAt > now
+      ? rateLimits.core
+      : undefined)
   const visibleResultLimit = Math.min(totalCount, maxSearchResults)
   const canLoadMore =
     loadedPages * pageSize < visibleResultLimit &&
@@ -3446,7 +3608,14 @@ function App() {
     !isLoadingMore &&
     !showSavedIssues &&
     !error
-  const visibleIssues = showSavedIssues ? savedState.items : issues
+  const visibleIssues = showSavedIssues
+    ? savedState.items
+    : appliedFilters.sort === 'fit'
+      ? sortIssuesByFit(issues, preferences, now)
+      : issues
+  const activeFilterCount = countActiveFilters(currentFilters)
+  const hasPendingChanges =
+    hasSearched && !areFiltersEqual(currentFilters, appliedFilters)
   const canLoadMoreComments = Boolean(
     detailIssue &&
       hasMoreComments &&
@@ -3499,10 +3668,9 @@ function App() {
         </div>
       </header>
 
-      {rateLimit &&
-        rateLimit.remaining <= 10 &&
-        rateLimit.resetAt > now && (
+      {rateLimit && (
           <p className="api-rate-warning" role="status">
+            <span aria-hidden="true">⏳</span>
             {rateLimit.remaining === 0
               ? t.rateLimitCountdown.replace(
                   '{countdown}',
@@ -3529,6 +3697,7 @@ function App() {
 
       {showingCachedData && (
         <p className="cached-data-notice" role="status">
+          <span aria-hidden="true">🗂️</span>
           {t.staleCacheNotice}
         </p>
       )}
@@ -3622,6 +3791,7 @@ function App() {
             <p className="eyebrow">
               <span className="eyebrow-line" />
               {t.eyebrow}
+              <span aria-hidden="true">🌍</span>
             </p>
             <h1>
               {t.headlineFirst}
@@ -3675,7 +3845,7 @@ function App() {
             </form>
 
             <p className="api-note">
-              <span aria-hidden="true">i</span>
+              <span aria-hidden="true">💡</span>
               {t.searchSyntax}
             </p>
           </div>
@@ -3703,221 +3873,288 @@ function App() {
           </div>
         </section>
 
-        <section className="filters-section" aria-label={t.filters}>
+        <section className="filters-section" aria-labelledby="filters-title">
           <div className="filters-panel">
-            <div className="filters-heading">
+            <header className="filters-heading">
               <div className="filters-title">
-                <h2>{t.filters}</h2>
-                <p>{t.filterDescription}</p>
+                <span className="filters-icon" aria-hidden="true">🎯</span>
+                <div>
+                  <h2 id="filters-title">{t.filters}</h2>
+                  <p>{t.filterDescription}</p>
+                </div>
               </div>
-              <button type="button" onClick={resetFilters} disabled={isLoading}>
-                {t.clearFilters}
-              </button>
-            </div>
-            <div className="filter-grid">
-              <label className="filter-field filter-field-repository">
-                <span>{t.repository}</span>
-                <input
-                  form="issue-search-form"
-                  value={repository}
-                  onChange={(event) => setRepository(event.target.value)}
-                  placeholder={t.repositoryPlaceholder}
-                  autoComplete="off"
-                  disabled={isLoading}
-                />
-              </label>
-              <label className="filter-field">
-                <span>{t.language}</span>
-                <select
-                  form="issue-search-form"
-                  value={language}
-                  onChange={(event) => {
-                    const preferredLanguage = event.target.value
-                    setLanguage(preferredLanguage)
-                    updatePreferences({ preferredLanguage })
-                    const params = new URLSearchParams(window.location.search)
-                    params.set('language', preferredLanguage)
-                    window.history.replaceState(
-                      null,
-                      '',
-                      `${window.location.pathname}?${params.toString()}${window.location.hash}`,
-                    )
-                  }}
-                  disabled={isLoading}
+              <div className="filters-heading-actions">
+                <span
+                  className={`active-filter-badge${activeFilterCount ? ' has-filters' : ''}`}
+                  aria-live="polite"
                 >
-                  <option value="">{t.anyLanguage}</option>
-                  {languages.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="filter-field">
-                <span>{t.label}</span>
-                <select
-                  form="issue-search-form"
-                  value={label}
-                  onChange={(event) => setLabel(event.target.value)}
-                  disabled={isLoading}
-                >
-                  <option value="">{t.anyLabel}</option>
-                  {labels.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="filter-toggle">
-                <input
-                  form="issue-search-form"
-                  type="checkbox"
-                  checked={unassignedOnly}
-                  onChange={(event) => setUnassignedOnly(event.target.checked)}
-                  disabled={isLoading}
-                />
-                <span>{t.unassignedOnly}</span>
-              </label>
-              <label className="filter-toggle">
-                <input
-                  form="issue-search-form"
-                  type="checkbox"
-                  checked={hideStale}
-                  onChange={(event) => setHideStale(event.target.checked)}
-                  disabled={isLoading}
-                />
-                <span>{t.hideStale}</span>
-              </label>
-              <label className="filter-field filter-field-excluded-labels">
-                <span>{t.excludeLabels}</span>
-                <input
-                  form="issue-search-form"
-                  type="text"
-                  maxLength={200}
-                  value={excludeLabels}
-                  onChange={(event) => setExcludeLabels(event.target.value)}
-                  placeholder={t.excludeLabelsPlaceholder}
-                  disabled={isLoading}
-                />
-                <small className="filter-field-hint">{t.excludeLabelsHint}</small>
-              </label>
-              <label className="filter-field">
-                <span>{t.state}</span>
-                <select
-                  form="issue-search-form"
-                  value={stateFilter}
-                  onChange={(event) =>
-                    setStateFilter(event.target.value as IssueFilters['state'])
-                  }
-                  disabled={isLoading}
-                >
-                  <option value="open">{t.open}</option>
-                  <option value="closed">{t.closed}</option>
-                  <option value="all">{t.anyState}</option>
-                </select>
-              </label>
-              <label className="filter-field">
-                <span>{t.experienceLevel}</span>
-                <select
-                  value={preferences.experienceLevel}
-                  onChange={(event) => {
-                    const experienceLevel = event.target.value
-                    if (
-                      experienceLevel === 'any' ||
-                      experienceLevel === 'beginner' ||
-                      experienceLevel === 'experienced'
-                    ) {
-                      updatePreferences({ experienceLevel })
-                    }
-                  }}
-                  disabled={isLoading}
-                >
-                  <option value="any">{t.anyExperience}</option>
-                  <option value="beginner">{t.beginnerExperience}</option>
-                  <option value="experienced">{t.experiencedExperience}</option>
-                </select>
-              </label>
-              <label className="filter-field">
-                <span>{t.sort}</span>
-                <select
-                  form="issue-search-form"
-                  value={sort}
-                  onChange={(event) => {
-                    const nextSort = event.target.value as IssueFilters['sort']
-                    setSort(nextSort)
-                    if (nextSort === 'fit') setOrder('desc')
-                  }}
-                  disabled={isLoading}
-                >
-                  <option value="updated">{t.recentlyUpdated}</option>
-                  <option value="created">{t.newest}</option>
-                  <option value="comments">{t.mostCommented}</option>
-                  <option value="reactions">{t.mostReactions}</option>
-                  <option value="fit">{t.bestMatch}</option>
-                </select>
-              </label>
-              <label className="filter-field">
-                <span>{t.order}</span>
-                <select
-                  form="issue-search-form"
-                  value={order}
-                  onChange={(event) =>
-                    setOrder(event.target.value as IssueFilters['order'])
-                  }
-                  disabled={isLoading || sort === 'fit'}
-                >
-                  <option value="desc">{t.descending}</option>
-                  <option value="asc">{t.ascending}</option>
-                </select>
-              </label>
-            </div>
-            <div className="filter-footer">
-              <div className="quick-filter-row">
-                <span>{t.quickFilters}</span>
-                {labels.slice(0, 4).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    className={label === item ? 'selected' : ''}
-                    disabled={isLoading}
-                    onClick={() => {
-                      const nextFilters = { ...currentFilters, label: item }
-                      setLabel(item)
-                      void searchIssues(nextFilters)
-                    }}
-                  >
-                    {item}
-                  </button>
-                ))}
+                  {activeFilterCount
+                    ? t.activeFilters.replace('{count}', String(activeFilterCount))
+                    : t.noActiveFilters}
+                </span>
                 <button
+                  className="clear-filters-button"
                   type="button"
-                  className={label === '' ? 'selected' : ''}
+                  onClick={resetFilters}
+                  disabled={isLoading}
+                >
+                  <span aria-hidden="true">🧹</span>
+                  {t.clearFilters}
+                </button>
+              </div>
+            </header>
+
+            <div className="quick-filter-row" role="group" aria-label={t.quickFilters}>
+              <span className="quick-filter-title">{t.quickFilters}</span>
+              {labels.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className={label === item ? 'selected' : ''}
+                  aria-pressed={label === item}
                   disabled={isLoading}
                   onClick={() => {
-                    const nextFilters = { ...currentFilters, label: '' }
-                    setLabel('')
+                    const nextFilters = { ...currentFilters, label: item }
+                    setLabel(item)
                     void searchIssues(nextFilters)
                   }}
                 >
-                  {t.anyLabel}
+                  <span aria-hidden="true">{labelEmoji[item]}</span>
+                  {item}
                 </button>
-              </div>
+              ))}
+              <button
+                type="button"
+                className={label === '' ? 'selected' : ''}
+                aria-pressed={label === ''}
+                disabled={isLoading}
+                onClick={() => {
+                  const nextFilters = { ...currentFilters, label: '' }
+                  setLabel('')
+                  void searchIssues(nextFilters)
+                }}
+              >
+                <span aria-hidden="true">🌐</span>
+                {t.anyLabel}
+              </button>
+            </div>
+
+            <div className="filter-groups">
+              <fieldset className="filter-group">
+                <legend>
+                  <span aria-hidden="true">📦</span>
+                  {t.groupScope}
+                </legend>
+                <div className="filter-group-fields">
+                  <label className="filter-field filter-field-wide">
+                    <span>{t.repository}</span>
+                    <input
+                      form="issue-search-form"
+                      value={repository}
+                      onChange={(event) => setRepository(event.target.value)}
+                      placeholder={t.repositoryPlaceholder}
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={isLoading}
+                    />
+                  </label>
+                  <label className="filter-field">
+                    <span>{t.language}</span>
+                    <select
+                      form="issue-search-form"
+                      value={language}
+                      onChange={(event) => {
+                        const preferredLanguage = event.target.value
+                        setLanguage(preferredLanguage)
+                        updatePreferences({ preferredLanguage })
+                      }}
+                      disabled={isLoading}
+                    >
+                      <option value="">{t.anyLanguage}</option>
+                      {languages.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="filter-field">
+                    <span>{t.label}</span>
+                    <select
+                      form="issue-search-form"
+                      value={label}
+                      onChange={(event) => setLabel(event.target.value)}
+                      disabled={isLoading}
+                    >
+                      <option value="">{t.anyLabel}</option>
+                      {labels.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset className="filter-group">
+                <legend>
+                  <span aria-hidden="true">🧭</span>
+                  {t.groupStatus}
+                </legend>
+                <div className="filter-group-fields">
+                  <label className="filter-field">
+                    <span>{t.state}</span>
+                    <select
+                      form="issue-search-form"
+                      value={stateFilter}
+                      onChange={(event) =>
+                        setStateFilter(event.target.value as IssueFilters['state'])
+                      }
+                      disabled={isLoading}
+                    >
+                      <option value="open">{t.open}</option>
+                      <option value="closed">{t.closed}</option>
+                      <option value="all">{t.anyState}</option>
+                    </select>
+                  </label>
+                  <label className="filter-field">
+                    <span>{t.experienceLevel}</span>
+                    <select
+                      value={preferences.experienceLevel}
+                      onChange={(event) => {
+                        const experienceLevel = event.target.value
+                        if (
+                          experienceLevel === 'any' ||
+                          experienceLevel === 'beginner' ||
+                          experienceLevel === 'experienced'
+                        ) {
+                          updatePreferences({ experienceLevel })
+                        }
+                      }}
+                      disabled={isLoading}
+                    >
+                      <option value="any">{t.anyExperience}</option>
+                      <option value="beginner">{t.beginnerExperience}</option>
+                      <option value="experienced">{t.experiencedExperience}</option>
+                    </select>
+                  </label>
+                  <label className="filter-field">
+                    <span>{t.sort}</span>
+                    <select
+                      form="issue-search-form"
+                      value={sort}
+                      onChange={(event) => {
+                        const nextSort = event.target.value as IssueFilters['sort']
+                        setSort(nextSort)
+                        if (nextSort === 'fit') setOrder('desc')
+                      }}
+                      disabled={isLoading}
+                    >
+                      <option value="updated">{t.recentlyUpdated}</option>
+                      <option value="created">{t.newest}</option>
+                      <option value="comments">{t.mostCommented}</option>
+                      <option value="reactions">{t.mostReactions}</option>
+                      <option value="fit">{t.bestMatch}</option>
+                    </select>
+                  </label>
+                  <label className="filter-field">
+                    <span>{t.order}</span>
+                    <select
+                      form="issue-search-form"
+                      value={order}
+                      onChange={(event) =>
+                        setOrder(event.target.value as IssueFilters['order'])
+                      }
+                      disabled={isLoading || sort === 'fit'}
+                    >
+                      <option value="desc">{t.descending}</option>
+                      <option value="asc">{t.ascending}</option>
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset className="filter-group filter-group-refine">
+                <legend>
+                  <span aria-hidden="true">🧪</span>
+                  {t.groupRefine}
+                </legend>
+                <div className="filter-group-fields">
+                  <label className="filter-toggle">
+                    <input
+                      form="issue-search-form"
+                      type="checkbox"
+                      checked={unassignedOnly}
+                      onChange={(event) => setUnassignedOnly(event.target.checked)}
+                      disabled={isLoading}
+                    />
+                    <span className="filter-toggle-switch" aria-hidden="true" />
+                    <span>{t.unassignedOnly}</span>
+                  </label>
+                  <label className="filter-toggle">
+                    <input
+                      form="issue-search-form"
+                      type="checkbox"
+                      checked={hideStale}
+                      onChange={(event) => setHideStale(event.target.checked)}
+                      disabled={isLoading}
+                    />
+                    <span className="filter-toggle-switch" aria-hidden="true" />
+                    <span>{t.hideStale}</span>
+                  </label>
+                  <label className="filter-field">
+                    <span>{t.excludeLabels}</span>
+                    <input
+                      form="issue-search-form"
+                      type="text"
+                      maxLength={200}
+                      value={excludeLabels}
+                      onChange={(event) => setExcludeLabels(event.target.value)}
+                      placeholder={t.excludeLabelsPlaceholder}
+                      aria-describedby="exclude-labels-hint"
+                      spellCheck={false}
+                      disabled={isLoading}
+                    />
+                    <small id="exclude-labels-hint" className="filter-field-hint">
+                      {t.excludeLabelsHint}
+                    </small>
+                  </label>
+                </div>
+              </fieldset>
+            </div>
+
+            <div className="filter-footer">
+              <p
+                className={`filter-footer-note${hasPendingChanges ? ' is-pending' : ''}`}
+                role="status"
+              >
+                <span aria-hidden="true">{hasPendingChanges ? '⚠️' : '💡'}</span>
+                {hasPendingChanges ? t.unsavedChanges : t.personalizationNote}
+              </p>
               <button
                 className="filter-apply-button"
                 form="issue-search-form"
                 type="submit"
                 disabled={isLoading}
               >
-                {t.applyFilters}
-                <span aria-hidden="true">→</span>
+                {isLoading ? t.searching : t.applyFilters}
+                {!isLoading && <span aria-hidden="true">→</span>}
               </button>
             </div>
-            <div className="saved-search-toolbar">
-              <label className="saved-search-select">
-                <span>{t.savedSearches}</span>
+
+            <div className="saved-search-panel">
+              <div className="saved-search-intro">
+                <h3>
+                  <span aria-hidden="true">🔖</span>
+                  {t.savedSearches}
+                </h3>
+                <p>{t.savedSearchesHint}</p>
+              </div>
+              <div className="saved-search-toolbar">
                 <select
                   value={selectedSavedSearchId}
+                  aria-label={t.savedSearches}
                   onChange={(event) => {
                     const savedSearch = savedSearchState.items.find(
                       (item) => item.id === event.target.value,
@@ -3927,45 +4164,58 @@ function App() {
                   }}
                   disabled={!savedSearchState.items.length || isLoading}
                 >
-                  <option value="">{t.selectSavedSearch}</option>
+                  <option value="">
+                    {savedSearchState.items.length
+                      ? t.selectSavedSearch
+                      : t.noSavedSearches}
+                  </option>
                   {savedSearchState.items.map((savedSearch) => (
                     <option key={savedSearch.id} value={savedSearch.id}>
                       {savedSearch.name}
                     </option>
                   ))}
                 </select>
-              </label>
-              <input
-                type="text"
-                maxLength={60}
-                value={savedSearchName}
-                onChange={(event) => setSavedSearchName(event.target.value)}
-                placeholder={t.savedSearchPlaceholder}
-                aria-label={t.savedSearchPlaceholder}
-              />
-              <button
-                type="button"
-                onClick={saveSearch}
-                disabled={
-                  !hasSearched ||
-                  isLoading ||
-                  savedSearchState.items.length >= maxSavedSearches
-                }
-              >
-                {t.saveSearch}
-              </button>
-              <button
-                type="button"
-                onClick={removeSavedSearch}
-                disabled={!selectedSavedSearchId || isLoading}
-              >
-                {t.removeSavedSearch}
-              </button>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={savedSearchName}
+                  onChange={(event) => setSavedSearchName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      saveSearch()
+                    }
+                  }}
+                  placeholder={t.savedSearchPlaceholder}
+                  aria-label={t.savedSearchPlaceholder}
+                />
+                <button
+                  className="saved-search-save"
+                  type="button"
+                  onClick={saveSearch}
+                  disabled={
+                    !hasSearched ||
+                    isLoading ||
+                    savedSearchState.items.length >= maxSavedSearches
+                  }
+                >
+                  <span aria-hidden="true">💾</span>
+                  {t.saveSearch}
+                </button>
+                <button
+                  className="saved-search-remove"
+                  type="button"
+                  onClick={removeSavedSearch}
+                  disabled={!selectedSavedSearchId || isLoading}
+                >
+                  <span aria-hidden="true">🗑️</span>
+                  {t.removeSavedSearch}
+                </button>
+              </div>
+              {savedSearchState.items.length >= maxSavedSearches && (
+                <p className="saved-search-limit">{t.savedSearchLimit}</p>
+              )}
             </div>
-            {savedSearchState.items.length >= maxSavedSearches && (
-              <p className="saved-search-limit">{t.savedSearchLimit}</p>
-            )}
-            <p className="personalization-note">{t.personalizationNote}</p>
           </div>
         </section>
 
@@ -3973,7 +4223,12 @@ function App() {
           <div className="results-heading">
             <div>
               <p className="section-kicker">{t.resultsKicker}</p>
-              <h2>{showSavedIssues ? t.savedIssues : t.issues}</h2>
+              <h2>
+                <span className="heading-emoji" aria-hidden="true">
+                  {showSavedIssues ? '⭐' : '📋'}
+                </span>
+                {showSavedIssues ? t.savedIssues : t.issues}
+              </h2>
             </div>
             <div className="results-actions">
               <button
@@ -3982,7 +4237,7 @@ function App() {
                 aria-pressed={showSavedIssues}
                 onClick={() => setShowSavedIssues((visible) => !visible)}
               >
-                <span aria-hidden="true">☆</span>
+                <span aria-hidden="true">⭐</span>
                 {showSavedIssues ? t.showSearchResults : t.showSavedIssues}
                 <span className="saved-view-count">
                   {numberFormat.format(savedState.items.length)}
@@ -3999,7 +4254,7 @@ function App() {
                   type="button"
                   onClick={() => void searchIssues(appliedFilters, 1, true)}
                 >
-                  <span aria-hidden="true">↻</span>
+                  <span aria-hidden="true">🔄</span>
                   {t.refresh}
                 </button>
                   <button
@@ -4069,14 +4324,20 @@ function App() {
           )}
 
           {showSavedIssues && visibleIssues.length === 0 && (
-            <div className="message-panel">{t.noSavedIssues}</div>
+            <div className="message-panel empty-panel">
+              <span aria-hidden="true">⭐</span>
+              {t.noSavedIssues}
+            </div>
           )}
           {!showSavedIssues &&
             hasSearched &&
             !isLoading &&
             !error &&
             issues.length === 0 && (
-              <div className="message-panel">{t.noResults}</div>
+              <div className="message-panel empty-panel">
+                <span aria-hidden="true">🔍</span>
+                {t.noResults}
+              </div>
             )}
 
           {visibleIssues.length > 0 && (showSavedIssues || !isLoading) && (
@@ -4098,16 +4359,15 @@ function App() {
                         className={`save-issue-button${isIssueSaved(issue) ? ' is-saved' : ''}`}
                         type="button"
                         aria-label={`${isIssueSaved(issue) ? t.removeSavedIssue : t.saveIssue}: ${issue.title}`}
-                        aria-pressed={isIssueSaved(issue)}
                         onClick={() => toggleSavedIssue(issue)}
                       >
                         <span aria-hidden="true">
-                          {isIssueSaved(issue) ? '★' : '☆'}
+                          {isIssueSaved(issue) ? '⭐' : '☆'}
                         </span>
                       </button>
                       <span
                         className={`state-pill state-${issue.state}`}
-                        aria-label={`${t.state}: ${issue.state}`}
+                        aria-label={`${t.state}: ${issue.state === 'open' ? t.open : t.closed}`}
                       >
                         {issue.state === 'open' ? t.open : t.closed}
                       </span>
@@ -4123,12 +4383,17 @@ function App() {
                         ? getIssueExcerpt(issue.body)
                         : t.noDescription}
                     </p>
-                    <div className="issue-signals" aria-label={t.contributionSignals}>
+                    <div
+                      className="issue-signals"
+                      role="group"
+                      aria-label={t.contributionSignals}
+                    >
                       {getIssueSignals(issue, now).map((signal) => (
                         <span
                           className={`issue-signal issue-signal-${signal}`}
                           key={signal}
                         >
+                          <span aria-hidden="true">{signalEmoji[signal]}</span>
                           {getIssueSignalLabel(signal, t)}
                         </span>
                       ))}
@@ -4153,23 +4418,24 @@ function App() {
                       >
                         <span className="time-chip time-chip-opened">
                           <span className="time-chip-icon" aria-hidden="true">
-                            ◷
+                            🕒
                           </span>
                           {t.opened} {formatRelativeTime(issue.created_at, locale, now)}
                         </span>
                         <span className="time-chip time-chip-updated">
                           <span className="time-chip-icon" aria-hidden="true">
-                            ↻
+                            🔄
                           </span>
                           {t.updated} {formatRelativeTime(issue.updated_at, locale, now)}
                         </span>
                         <span className="comment-count time-chip time-chip-comments">
+                          <span aria-hidden="true">💬</span>
                           {issue.comments}{' '}
                           {issue.comments === 1 ? t.comment : t.comments}
                         </span>
                         {issue.reactions && issue.reactions.total_count > 0 && (
                           <span className="time-chip time-chip-reactions">
-                            <span aria-hidden="true">♥</span>{' '}
+                            <span aria-hidden="true">❤️</span>{' '}
                             {new Intl.NumberFormat(locale).format(
                               issue.reactions.total_count,
                             )}{' '}
@@ -4217,21 +4483,21 @@ function App() {
             <li>
               <span className="step-number">01</span>
               <div>
-                <h3>{t.stepOneTitle}</h3>
+                <h3><span className="heading-emoji" aria-hidden="true">📖</span>{t.stepOneTitle}</h3>
                 <p>{t.stepOneDescription}</p>
               </div>
             </li>
             <li>
               <span className="step-number">02</span>
               <div>
-                <h3>{t.stepTwoTitle}</h3>
+                <h3><span className="heading-emoji" aria-hidden="true">💬</span>{t.stepTwoTitle}</h3>
                 <p>{t.stepTwoDescription}</p>
               </div>
             </li>
             <li>
               <span className="step-number">03</span>
               <div>
-                <h3>{t.stepThreeTitle}</h3>
+                <h3><span className="heading-emoji" aria-hidden="true">🚀</span>{t.stepThreeTitle}</h3>
                 <p>{t.stepThreeDescription}</p>
               </div>
             </li>
@@ -4243,7 +4509,10 @@ function App() {
 
       <footer className="footer">
         <span>IssueScout</span>
-        <span>{t.footer}</span>
+        <span>
+          <span aria-hidden="true">🔒 </span>
+          {t.footer}
+        </span>
       </footer>
     </div>
   )

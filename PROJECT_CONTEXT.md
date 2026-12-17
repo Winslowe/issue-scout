@@ -21,18 +21,22 @@ Use **IssueScout** consistently in the UI, page title, repository, and documenta
 - Search filters can be shared in the URL. Saved Issues, named searches, preferences, and contribution checklist state are stored in the user's browser.
 - Browser storage keys retain their original prefix for backwards compatibility. Changing them requires a migration to preserve existing saved data.
 - The app includes Issue search and filtering, fit-based sorting, Issue details and comments, linked pull requests, repository context, related Issues, saved searches, rate-limit handling, and responsive/accessibility support.
-- Unauthenticated GitHub API limits still apply. Requests are queued and successful GET responses are cached in memory/session storage; stale cached data must be identified as potentially out of date.
+- The UI language follows the browser on the first visit (Turkish for `tr*`, otherwise English) and the user's TR/EN choice is stored afterwards.
+- Unauthenticated GitHub API limits still apply. GitHub tracks the `search` quota (about 10/minute) and the `core` quota (60/hour) separately, and the app does too: reaching one does not block requests that use the other. Requests are queued and successful GET responses are cached in memory/session storage; stale cached data must be identified as potentially out of date, and the notice clears after the next successful request.
+- Saved Issues keep only a short excerpt, so opening one always refreshes it from GitHub.
+- The URL only carries non-default filters; `language` and `label` are always written because an empty value differs from their defaults.
 
 ## Technology and important files
 
 - React 19, TypeScript, Vite, and npm.
 - `src/App.tsx`: interface, localization, GitHub API/cache, Issue details, filters, and browser persistence.
 - `src/App.css` and `src/index.css`: dark UI, responsive layouts, and interaction styling.
-- `index.html`: document title and SEO description.
+- `index.html`: document title, favicon, SEO description, and Open Graph tags.
 - `vite.config.ts`: Vite configuration, including the production Preview hostname allowlist.
 - `package.json` and `package-lock.json`: dependency manifest and reproducible npm install. Keep them synchronized.
 - `README.md`: public English project overview, live link, screenshot, features, and run/deploy instructions.
-- `public/issue-scout-home.png`: README homepage screenshot.
+- `public/issue-scout-home.png`: README homepage screenshot (1440×1900, English UI). Regenerate it after visible homepage changes.
+- `public/favicon.svg`: IssueScout brand icon.
 - `Dockerfile`, `docker-compose.yml`, `nginx.conf`, and `docker-entrypoint.sh`: optional Docker/Nginx deployment.
 
 There is currently no dedicated automated unit or browser test script. Validate changes with `npm run lint` and `npm run build`, then perform a browser smoke test for user-visible or runtime behavior.
