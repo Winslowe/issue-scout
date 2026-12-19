@@ -139,6 +139,8 @@ export const copy = {
     timelinePartial:
       'This Issue has a long history; only part of it has been checked for linked Pull Requests.',
     timelineLoadMore: 'Check older history',
+    themeToLight: 'Switch to light theme',
+    themeToDark: 'Switch to dark theme',
     optionalDeferred:
       'Few GitHub requests are left this hour, so this section waits until you ask for it.',
     optionalLoad: 'Load anyway',
@@ -385,6 +387,8 @@ export const copy = {
     timelinePartial:
       'Bu Issue’nun geçmişi uzun; bağlantılı Pull Request’ler için şimdilik bir kısmı kontrol edildi.',
     timelineLoadMore: 'Kalan geçmişi de kontrol et',
+    themeToLight: 'Açık temaya geç',
+    themeToDark: 'Koyu temaya geç',
     optionalDeferred:
       'Bu saat için az GitHub isteği kaldı; bu bölüm sen isteyene kadar bekliyor.',
     optionalLoad: 'Yine de yükle',

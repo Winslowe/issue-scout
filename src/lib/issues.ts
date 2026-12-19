@@ -240,27 +240,56 @@ export function getContrastRatio(first: Rgb, second: Rgb) {
 }
 
 const white: Rgb = [255, 255, 255]
-const cardSurface = parseHex('161b22')
-const borderColor = parseHex('30363d')
+const black: Rgb = [0, 0, 0]
 
-// Label colors are chosen by each repository, so dark ones (deep purple,
-// navy, black) would be unreadable on the dark card. Keep the hue but lighten
-// the text until it meets the WCAG AA contrast ratio of 4.5:1.
-export function getIssueLabelStyle(color?: string): CSSProperties {
-  if (!color || !/^[\da-f]{6}$/i.test(color)) return {}
+export interface LabelColors {
+  color: string
+  backgroundColor: string
+  borderColor: string
+}
 
+// Card surface and border colors of each theme (see index.css).
+const themeSurfaces = {
+  dark: { surface: parseHex('161b22'), border: parseHex('30363d'), towards: white },
+  light: { surface: parseHex('ffffff'), border: parseHex('d0d7de'), towards: black },
+} as const
+
+// Label colors are chosen by each repository, so some of them would be
+// unreadable on the card: deep purple on the dark theme, yellow on the light
+// one. Keep the hue but move the text towards white (dark theme) or black
+// (light theme) until it meets the WCAG AA contrast ratio of 4.5:1.
+export function getLabelColors(
+  color: string,
+  theme: keyof typeof themeSurfaces,
+): LabelColors {
+  const { surface, border, towards } = themeSurfaces[theme]
   const labelColor = parseHex(color)
-  const background = mix(cardSurface, labelColor, 0.16)
-  let text = mix(labelColor, white, 0.22)
+  const background = mix(surface, labelColor, theme === 'dark' ? 0.16 : 0.12)
+  let text = mix(labelColor, towards, 0.22)
   for (let step = 0; step < 12 && getContrastRatio(text, background) < 4.6; step++) {
-    text = mix(text, white, 0.15)
+    text = mix(text, towards, 0.15)
   }
-
   return {
-    borderColor: toHex(mix(borderColor, labelColor, 0.45)),
     color: toHex(text),
     backgroundColor: toHex(background),
+    borderColor: toHex(mix(border, labelColor, 0.45)),
   }
+}
+
+// Both themes' colors are passed as CSS variables, so switching the theme
+// needs no re-render; App.css picks the set for the active theme.
+export function getIssueLabelStyle(color?: string): CSSProperties {
+  if (!color || !/^[\da-f]{6}$/i.test(color)) return {}
+  const dark = getLabelColors(color, 'dark')
+  const light = getLabelColors(color, 'light')
+  return {
+    '--label-color': dark.color,
+    '--label-bg': dark.backgroundColor,
+    '--label-border': dark.borderColor,
+    '--label-color-light': light.color,
+    '--label-bg-light': light.backgroundColor,
+    '--label-border-light': light.borderColor,
+  } as CSSProperties
 }
 
 export function getRepositoryName(repositoryUrl: string) {

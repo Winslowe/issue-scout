@@ -23,7 +23,11 @@ Use **IssueScout** consistently in the UI, page title, repository, and documenta
 - The app includes Issue search and filtering, fit-based sorting, Issue details and comments, linked pull requests, repository context, related Issues, saved searches, rate-limit handling, and responsive/accessibility support.
 - The UI language follows the browser on the first visit (Turkish for `tr*`, otherwise English) and the user's TR/EN choice is stored afterwards.
 - Unauthenticated GitHub API limits still apply. GitHub tracks the `search` quota (about 10/minute) and the `core` quota (60/hour) separately, and the app does too: reaching one does not block requests that use the other. Requests are queued and successful GET responses are cached in memory/session storage (search 2 min, timeline 5 min, others 30 s). Repository details and community profiles are cached for 24 h in localStorage (`katki-pusulasi:api-cache-long`, shared across tabs, only `GET:https://api.github.com/` keys are restored). The timeline loads one page automatically; more pages load on request. When no token is set and ≤10 core requests remain, `RepositoryContext` and `LinkedWork` wait for a click (`isCoreQuotaLow`). Conditional requests (ETag) were tested and still count against the unauthenticated quota, so they are not used; stale cached data must be identified as potentially out of date, and the notice clears after the next successful request.
-- Linked pull requests read up to 5 pages (500 events) of an Issue's timeline, following the `Link` header. If more remain, the card says the history was only partly checked.
+- Linked pull requests read the first timeline page (100 events). If the `Link` header has a next page, the card says the history was only partly checked and offers a button that reads one more page per click.
+- Theme: dark by default, light via `:root[data-theme='light']` in `src/index.css`, which only overrides CSS variables. Use variables, not raw colors, in `App.css` so both themes keep working. `public/theme-init.js` (a plain script, outside the bundle, allowed by `script-src 'self'`) applies the stored choice (`katki-pusulasi:theme`) or the system setting before the first paint; `src/lib/theme.ts` and `ThemeToggle` handle switching. Label colors are computed for both themes and passed as CSS variables.
+- `IssueDetail` (with the Markdown renderer) is a lazy chunk loaded with `React.lazy`; `App.tsx` preloads it when the browser is idle. `DetailSkeleton` is the loading view for both the chunk and the Issue request.
+- PWA: `public/manifest.webmanifest`, icons in `public/` and `public/sw.js`, registered in `src/main.tsx` in production builds only. The worker caches only same-origin files: the page network-first, `/assets/` cache-first (including lazy chunks found in the entry script), and drops assets of older releases. It never handles `api.github.com`, avatars or the token. Bump `cacheName` in `sw.js` if its caching rules change.
+- `public/og-image.png` (1200×630) is the link preview image used by the Open Graph and Twitter tags in `index.html`. Regenerate it if the branding changes.
 - Saved Issues keep only a short excerpt, so opening one always refreshes it from GitHub.
 - The URL only carries non-default filters; `language` and `label` are always written because an empty value differs from their defaults.
 
@@ -31,11 +35,11 @@ Use **IssueScout** consistently in the UI, page title, repository, and documenta
 
 - React 19, TypeScript, Vite, Vitest, and npm.
 - `src/App.tsx`: app state, search, hash routing, the detail data loading, and the page layout.
-- `src/components/`: UI pieces (`SearchHero`, `FiltersSidebar`, `IssueCard`, `IssueDetail`, `IssueComments`, `LinkedWork`, `RepositoryContext`, `TokenSettings`, `GuideSection`, `BackToTop`).
-- `src/lib/`: logic without UI. `github-api.ts` (request queue, cache, rate limits, auth header), `github-token.ts` (optional token storage), `filters.ts` (URL ↔ filters, search query), `routes.ts` (hash routes), `markdown.ts`, `issues.ts` (signals, sorting, similar Issues, label colors), `storage.ts`, `guards.ts` (runtime type checks), `format.ts`, `i18n.ts` (all TR/EN copy), `types.ts`.
+- `src/components/`: UI pieces (`SearchHero`, `FiltersSidebar`, `IssueCard`, `IssueDetail`, `DetailSkeleton`, `IssueComments`, `LinkedWork`, `RepositoryContext`, `TokenSettings`, `ThemeToggle`, `GuideSection`, `BackToTop`).
+- `src/lib/`: logic without UI. `github-api.ts` (request queue, cache, rate limits, auth header), `github-token.ts` (optional token storage), `theme.ts` (light/dark theme), `filters.ts` (URL ↔ filters, search query), `routes.ts` (hash routes), `markdown.ts`, `issues.ts` (signals, sorting, similar Issues, label colors), `storage.ts`, `guards.ts` (runtime type checks), `format.ts`, `i18n.ts` (all TR/EN copy), `types.ts`.
 - `src/**/*.test.ts(x)` and `src/test/`: Vitest tests, setup, and fixtures.
-- `src/App.css` and `src/index.css`: dark UI, responsive layouts, and interaction styling.
-- `index.html`: document title, favicon, SEO description, and Open Graph tags.
+- `src/App.css` and `src/index.css`: theme variables (dark and light), responsive layouts, and interaction styling.
+- `index.html`: document title, favicon, manifest, theme script, SEO description, and Open Graph/Twitter tags.
 - `vite.config.ts`: Vite configuration, including the production Preview hostname allowlist and the security headers (see below).
 - `package.json` and `package-lock.json`: dependency manifest and reproducible npm install. Keep them synchronized.
 - `README.md`: public English project overview, live link, screenshot, features, and run/deploy instructions.

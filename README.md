@@ -46,8 +46,10 @@ IssueScout is a web app that makes the first step into open source less intimida
 | 🔗 | **Shareable links** | Applied filters live in the URL, so you can share a search. |
 | ⏳ | **Rate-limit friendly** | Requests are queued and cached; you get a clear notice when GitHub's limit is reached or data may be stale. |
 | 🔑 | **Optional GitHub token** | Add your own token to raise the limits from 60 to 5,000 requests an hour. It is only sent to `api.github.com`. |
-| ♿ | **Accessible** | Keyboard focus follows navigation, colors meet WCAG AA contrast, and motion respects *reduce motion*. |
-| ♿ | **Accessible & responsive** | Keyboard focus styles, skip link, reduced-motion support, and mobile layouts. |
+| 🌗 | **Light and dark theme** | Follows your system setting; the ☀️/🌙 button switches it and remembers your choice. |
+| 📱 | **Installable app** | Add it to your phone or desktop like an app. It opens without a connection and shows your saved Issues. |
+| 🚀 | **Fast first load** | The Issue page code loads separately, in the background, so the home page starts quickly. |
+| ♿ | **Accessible & responsive** | Keyboard focus follows navigation, colors meet WCAG AA contrast in both themes, motion respects *reduce motion*, and layouts adapt to phones. |
 
 ## 🚀 Quick start
 
@@ -152,7 +154,7 @@ if [ -d source/.git ]; then git -C source pull --ff-only; else git clone --depth
 
 ```text
 issue-scout/
-├─ public/              # Static files (favicon, README screenshot)
+├─ public/              # Static files: icons, app manifest, service worker, theme script, preview images
 ├─ src/
 │  ├─ App.tsx           # App state, search, routing and page layout
 │  ├─ components/       # UI pieces: SearchHero, FiltersSidebar, IssueCard, IssueDetail, TokenSettings…
@@ -180,6 +182,8 @@ To make the hourly quota last, the app saves requests where it can:
 - An Issue opened from the results is not downloaded again.
 - Only the first 100 timeline events are checked for linked Pull Requests; older history loads on request.
 - When fewer than 10 requests are left, the repository and linked-work sections wait for a click, so the Issue and its comments come first.
+
+The installable app uses a service worker that caches only IssueScout's own files (the page, scripts, styles and icons), so it can open offline. GitHub API responses and your token never pass through it.
 
 If you add your own token with the 🔑 button, it stays in this tab only (or in this browser if you tick *Remember on this device*) and is attached only to requests for `api.github.com`. A fine-grained token with read-only access to public repositories is enough. If GitHub rejects it, the app removes it automatically. A strict Content Security Policy lets the page talk only to `api.github.com` and load images only from GitHub avatars, and Issue text is rendered without raw HTML.
 

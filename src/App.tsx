@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -10,8 +12,9 @@ import { FiltersSidebar } from './components/FiltersSidebar'
 import { GuideSection } from './components/GuideSection'
 import { IssueCard } from './components/IssueCard'
 import { SearchHero } from './components/SearchHero'
+import { ThemeToggle } from './components/ThemeToggle'
 import { TokenSettings } from './components/TokenSettings'
-import { IssueDetail } from './components/IssueDetail'
+import { DetailSkeleton } from './components/DetailSkeleton'
 import {
   areFiltersEqual,
   buildGitHubQuery,
@@ -78,6 +81,24 @@ import type {
   UserPreferences,
 } from './lib/types'
 import './App.css'
+
+// The detail view carries the Markdown renderer, the largest part of the app,
+// so it loads separately. It is fetched while the browser is idle after the
+// first paint, so opening an Issue usually does not wait for it.
+const loadIssueDetail = () => import('./components/IssueDetail')
+const IssueDetail = lazy(() =>
+  loadIssueDetail().then((module) => ({ default: module.IssueDetail })),
+)
+
+function preloadIssueDetail() {
+  const preload = () => void loadIssueDetail().catch(() => {})
+  // Safari has no requestIdleCallback.
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(preload, { timeout: 4000 })
+  } else {
+    setTimeout(preload, 2000)
+  }
+}
 
 function App() {
   const [locale, setLocaleState] = useState<Locale>(readLocale)
@@ -550,6 +571,8 @@ function App() {
     return () => window.clearInterval(timer)
   }, [])
 
+  useEffect(preloadIssueDetail, [])
+
   useEffect(() => {
     if (didAutoSearch.current) return
     didAutoSearch.current = true
@@ -920,6 +943,7 @@ function App() {
             <span className="status-dot" />
             {t.headerNote}
           </span>
+          <ThemeToggle t={t} />
           <div className="locale-switch" role="group" aria-label={t.languageToggle}>
             <button
               type="button"
@@ -988,40 +1012,7 @@ function App() {
       <main id="main-content">
         {issueRoute ? (
           detailLoading ? (
-            <section className="detail-state-panel">
-              <button className="back-button" type="button" onClick={closeIssue}>
-                <span aria-hidden="true">←</span>
-                {t.backToResults}
-              </button>
-              <h1 className="visually-hidden">{t.loadingIssue}</h1>
-              <div className="detail-skeleton" role="status">
-                <div className="loading-caption">
-                  <span className="loading-spinner" aria-hidden="true" />
-                  {t.loadingIssue}
-                </div>
-                <div className="skeleton-title" aria-hidden="true" />
-                <div className="skeleton-meta" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </div>
-                <div className="skeleton-detail-grid" aria-hidden="true">
-                  <div className="skeleton-panel">
-                    <span className="skeleton-line skeleton-long" />
-                    <span className="skeleton-line" />
-                    <span className="skeleton-line skeleton-medium" />
-                    <span className="skeleton-line" />
-                    <span className="skeleton-line skeleton-short" />
-                  </div>
-                  <div className="skeleton-panel skeleton-aside">
-                    <span className="skeleton-line skeleton-medium" />
-                    <span className="skeleton-line" />
-                    <span className="skeleton-line skeleton-short" />
-                    <span className="skeleton-line skeleton-long" />
-                  </div>
-                </div>
-              </div>
-            </section>
+            <DetailSkeleton t={t} onBack={closeIssue} />
           ) : detailError && !detailIssue ? (
             <section className="detail-state-panel">
               <button className="back-button" type="button" onClick={closeIssue}>
@@ -1044,6 +1035,7 @@ function App() {
               </div>
             </section>
           ) : detailIssue ? (
+            <Suspense fallback={<DetailSkeleton t={t} onBack={closeIssue} />}>
             <IssueDetail
               key={detailIssue.html_url}
               issue={detailIssue}
@@ -1067,6 +1059,7 @@ function App() {
               onLoadMoreComments={() => void loadMoreComments()}
               onRetryComments={retryComments}
             />
+            </Suspense>
           ) : null
         ) : (
           <>

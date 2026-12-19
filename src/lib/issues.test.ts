@@ -4,6 +4,7 @@ import {
   getContrastRatio,
   getIssueLabelStyle,
   getIssueSignals,
+  getLabelColors,
   getLinkedPullRequests,
   getRepositoryName,
   getSimilarIssues,
@@ -86,15 +87,19 @@ describe('getIssueLabelStyle', () => {
     expect(getIssueLabelStyle(undefined)).toEqual({})
   })
 
-  it.each(['5319e7', '0052cc', '000000', '7057ff', 'd73a4a', 'ffffff', 'fbca04', '0e8a16'])(
-    'keeps label text readable for #%s (WCAG AA)',
-    (color) => {
-      const style = getIssueLabelStyle(color)
-      expect(
-        getContrastRatio(rgb(String(style.color)), rgb(String(style.backgroundColor))),
-      ).toBeGreaterThanOrEqual(4.5)
-    },
-  )
+  const colors = ['5319e7', '0052cc', '000000', '7057ff', 'd73a4a', 'ffffff', 'fbca04', '0e8a16', 'c2e0c6']
+  for (const theme of ['dark', 'light'] as const) {
+    it.each(colors)(`keeps label text readable for #%s on the ${theme} theme (WCAG AA)`, (color) => {
+      const label = getLabelColors(color, theme)
+      expect(getContrastRatio(rgb(label.color), rgb(label.backgroundColor))).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+
+  it('passes both themes as CSS variables', () => {
+    const style = getIssueLabelStyle('7057ff') as Record<string, string>
+    expect(style['--label-color']).toBe(getLabelColors('7057ff', 'dark').color)
+    expect(style['--label-bg-light']).toBe(getLabelColors('7057ff', 'light').backgroundColor)
+  })
 })
 
 describe('getRepositoryName', () => {
